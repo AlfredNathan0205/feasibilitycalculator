@@ -15,3 +15,10 @@
  * literally written back as the string "pending".
  */
 export const SATISFIED_REQUIREMENT_STATES = new Set(["approved", "pre_approved"]);
+
+/**
+ * States that send a brief back to its submitter: the manager declined the
+ * sign-off, or asked for changes before they can approve it. Either one moves
+ * the brief to "Amendments required" until it is resubmitted.
+ */
+export const RETURNED_REQUIREMENT_STATES = new Set(["rejected", "amendments_requested"]);

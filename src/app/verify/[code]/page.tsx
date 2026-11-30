@@ -4,6 +4,7 @@ import * as schema from "../../../db/schema.js";
 import { hasAccessRole } from "../../../auth/authz.js";
 import { verifyApprovalCode } from "../../../engine/approval-code.js";
 import { AppShell } from "../../components/app-shell.js";
+import { FINAL_STATUS_LABELS } from "../../components/status-pill.js";
 import { getDb } from "../../../lib/db.js";
 
 const DECISION_LABEL: Record<string, string> = {
@@ -16,6 +17,7 @@ const STATUS_CLASS: Record<string, string> = {
   approved: "status-approved",
   declined: "status-declined",
   pending: "status-pending",
+  amendments_required: "status-amendments_required",
 };
 
 /**
@@ -170,11 +172,7 @@ export default async function VerifyPage({
             <h2>Decision</h2>
             <div style={{ display: "flex", gap: "0.75rem", marginBottom: "1rem" }}>
               <span className={`status-pill ${STATUS_CLASS[decision.finalStatus]}`}>
-                {decision.finalStatus === "approved"
-                  ? "Approved"
-                  : decision.finalStatus === "declined"
-                    ? "Declined"
-                    : "Pending"}
+                {FINAL_STATUS_LABELS[decision.finalStatus]}
               </span>
               <span className="helptext">
                 commercial: {DECISION_LABEL[decision.commercialDecision]}

@@ -227,7 +227,7 @@ export function canViewDashboard(session: AuthSession): boolean {
 // ---------------------------------------------------------------------------
 
 /** Role that reviews niche assessments when the framework does not say otherwise. */
-export const DEFAULT_NICHE_REVIEWER_ROLE = "commercial_director";
+export const DEFAULT_NICHE_REVIEWER_ROLE = "general_manager";
 
 /** Holds the Approver access role AND the framework's reviewer authority role. */
 export function holdsNicheReviewerRole(

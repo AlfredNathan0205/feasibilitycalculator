@@ -118,7 +118,7 @@ describeIfDb("decideRequirement (integration)", () => {
     expect(decisionRow!.approvalCode).toBe(result.approvalCode);
   });
 
-  it("rejecting a requirement leaves the brief pending forever (no auto-decline), with the rejection comment recorded", async () => {
+  it("rejecting a requirement returns the brief to its submitter as Amendments required, with the comment recorded", async () => {
     const submission = await submitBriefWithPpdRequirement();
     const requirement = await getTheOneRequirement(submission.decisionId);
 
@@ -130,7 +130,7 @@ describeIfDb("decideRequirement (integration)", () => {
     });
 
     expect(result.requirementState).toBe("rejected");
-    expect(result.finalStatus).toBe("pending"); // stuck, not auto-declined
+    expect(result.finalStatus).toBe("amendments_required");
     expect(result.approvalCode).toBeNull();
     expect(result.codeJustIssued).toBe(false);
 
@@ -139,6 +139,39 @@ describeIfDb("decideRequirement (integration)", () => {
       .from(schema.approvalRequirements)
       .where(eq(schema.approvalRequirements.id, requirement.id));
     expect(requirementRow!.comment).toBe("Insufficient PPD capacity this quarter");
+  });
+
+  it("requesting amendments returns the brief to its submitter and keeps the comment", async () => {
+    const submission = await submitBriefWithPpdRequirement();
+    const requirement = await getTheOneRequirement(submission.decisionId);
+
+    const result = await decideRequirement(db, {
+      requirementId: requirement.id,
+      decidedBy: ppdApproverId,
+      decision: "request_amendments",
+      comment: "We need three weeks, not two",
+    });
+
+    expect(result.requirementState).toBe("amendments_requested");
+    expect(result.finalStatus).toBe("amendments_required");
+    const [row] = await db
+      .select()
+      .from(schema.approvalRequirements)
+      .where(eq(schema.approvalRequirements.id, requirement.id));
+    expect(row!.comment).toBe("We need three weeks, not two");
+  });
+
+  it("requesting amendments without a comment throws ValidationError", async () => {
+    const submission = await submitBriefWithPpdRequirement();
+    const requirement = await getTheOneRequirement(submission.decisionId);
+    await expect(
+      decideRequirement(db, {
+        requirementId: requirement.id,
+        decidedBy: ppdApproverId,
+        decision: "request_amendments",
+        comment: "",
+      }),
+    ).rejects.toThrow(ValidationError);
   });
 
   it("rejecting without a comment throws ValidationError (mirrors the DB CHECK constraint)", async () => {

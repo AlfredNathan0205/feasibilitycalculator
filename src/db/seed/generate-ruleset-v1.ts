@@ -127,10 +127,10 @@ const thresholds = {
 
 // --- Deadline window ---------------------------------------------------------
 // INTENTIONAL DEVIATION from the workbook (Build Prompt §11 item 1): the
-// live formula in Calculator!E13 still reads TODAY()+21. Simon confirmed in
-// writing (see correspondence) that the real window is 14 days and the
-// workbook was simply never updated. Do NOT read this value from the sheet.
-const deadlineWindowDays = 14;
+// live formula in Calculator!E13 reads TODAY()+21. The window was 14 days
+// until the Nov 2026 amendments, when CPL moved the standard window to
+// 3 weeks (21 days). Do NOT read this value from the sheet.
+const deadlineWindowDays = 21;
 
 // --- Routing table -----------------------------------------------------------
 // Not present in the workbook as data at all — it's hardcoded names inside

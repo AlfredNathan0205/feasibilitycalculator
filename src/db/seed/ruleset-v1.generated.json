@@ -34,7 +34,7 @@
     "autoApproveAbove": 115,
     "declineAtOrBelow": 30
   },
-  "deadlineWindowDays": 14,
+  "deadlineWindowDays": 21,
   "routingTable": {
     "short_deadline": {
       "role": "development_director",

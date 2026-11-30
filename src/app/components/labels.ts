@@ -54,6 +54,7 @@ export const REQUIREMENT_STATE_LABELS: Record<string, string> = {
   rejected: "Rejected",
   pre_approved: "Pre-approved",
   revoked: "Revoked",
+  amendments_requested: "Amendments requested",
 };
 
 export const COMMERCIAL_LABELS: Record<string, string> = {

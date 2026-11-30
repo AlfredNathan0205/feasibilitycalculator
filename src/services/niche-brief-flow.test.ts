@@ -9,7 +9,6 @@ import { addNicheRouting } from "../engine/niche-rollout.js";
 import { NICHE_FRAMEWORK_V1 } from "../engine/niche-framework-v1.js";
 import type { NicheAnswers } from "../engine/niche-assessment.js";
 import { createBrief } from "./create-brief.js";
-import { decideRequirement } from "./decide-requirement.js";
 import { createNicheRoutingDraft } from "./niche-rollout.js";
 import { createDraftRuleSet, replayRuleSet } from "./rule-set-editor.js";
 import {
@@ -105,6 +104,7 @@ describeIfDb(
           inArray(schema.roleHolders.roleKey, [
             "commercial_director",
             "development_director",
+            "general_manager",
           ]),
         );
       const [rs] = await tx
@@ -175,7 +175,16 @@ describeIfDb(
     async function fixture(tx: Db, band: 1 | 2 | 3 | 4) {
       await setup(tx);
       const am = await person(tx, "AM", ["account_manager"]);
-      const cd = await person(tx, "CD", ["approver"], ["commercial_director"]);
+      // The reviewer holds whichever role the published framework names (the
+      // General Manager in v1; databases migrated earlier may still say Commercial Director).
+      const [fw] = await tx
+        .select()
+        .from(schema.nicheFrameworks)
+        .where(eq(schema.nicheFrameworks.status, "published"));
+      const reviewerRole =
+        (fw?.payload as { reviewerRoleKey?: string } | undefined)?.reviewerRoleKey ??
+        "general_manager";
+      const cd = await person(tx, "Reviewer", ["approver"], [reviewerRole]);
       const dd = await person(tx, "DD", ["approver"], ["development_director"]);
       const { brand, assessment } = await approvedBrand(tx, am.session, cd.session, band);
       return { am, cd, dd, brand, assessment };
@@ -186,7 +195,7 @@ describeIfDb(
         .from(schema.approvalRequirements)
         .where(eq(schema.approvalRequirements.briefId, briefId));
 
-    it("band 1: brief is auto-approved via the assessment; rationale and snapshot are stored", async () => {
+    it("approved assessment: scoring and sign-offs are skipped and the brief is approved with a code", async () => {
       await inRollback(async (tx) => {
         const { am, brand, assessment } = await fixture(tx, 1);
         const r = await createBrief(
@@ -194,13 +203,16 @@ describeIfDb(
           brief(am.user.id, { valuePotentialGbp: 1, tier: "D", nicheBrandId: brand.id }),
         );
         expect(r.commercialDecision).toBe("auto_approved");
+        expect(r.finalStatus).toBe("approved");
+        expect(r.approvalCode).not.toBeNull();
+        expect(r.requirementCount).toBe(0);
         const [b] = await tx
           .select()
           .from(schema.briefs)
           .where(eq(schema.briefs.id, r.briefId));
         expect(b).toMatchObject({
-          nicheFfPreApproved: true,
-          nicheRoute: "standard",
+          nicheFfPreApproved: false,
+          nicheRoute: null,
           nicheAssessmentId: assessment.id,
           fineFragranceManualFlag: false,
         });
@@ -209,12 +221,13 @@ describeIfDb(
           .select()
           .from(schema.decisions)
           .where(eq(schema.decisions.briefId, r.briefId));
+        expect(Number(d!.computedScore)).toBe(0);
         expect(d!.nicheSnapshot).toMatchObject({
+          scoringBypassed: true,
           assessmentId: assessment.id,
           reference: assessment.reference,
           score: 86,
           band: "strategic_partner",
-          route: "standard",
           frameworkVersion: expect.any(Number),
         });
       });
@@ -241,110 +254,30 @@ describeIfDb(
       });
     });
 
-    it("band 2: raises the Commercial Director requirement; approving it clears the brief and issues the code", async () => {
+    it("every band with a current approved assessment bypasses scoring, whatever the tier, value or route sent", async () => {
       await inRollback(async (tx) => {
-        const { am, cd, brand } = await fixture(tx, 2);
-        const r = await createBrief(
-          tx,
-          brief(am.user.id, {
-            nicheBrandId: brand.id,
-            valuePotentialGbp: 400_000,
-            tier: "A",
-          }),
-        );
-        const reqs = await requirements(tx, r.briefId);
-        const niche = reqs.find((x) => x.requirementType === "niche_growth_partner");
-        expect(niche).toMatchObject({
-          requiredRoleKey: "commercial_director",
-          state: "pending",
-        });
-        expect(r.commercialDecision).toBe("auto_approved");
-        expect(r.approvalCode).toBeNull(); // sign-off outstanding: never a bare auto-approval
-        const done = await decideRequirement(tx, {
-          requirementId: niche!.id,
-          decidedBy: cd.user.id,
-          decision: "approve",
-        });
-        expect(done).toMatchObject({ finalStatus: "approved", codeJustIssued: true });
-      });
-    });
-
-    it("band 3: a route must be chosen; junior perfumer development raises the Development Director requirement", async () => {
-      await inRollback(async (tx) => {
-        const { am, brand } = await fixture(tx, 3);
-        await expect(
-          createBrief(tx, brief(am.user.id, { nicheBrandId: brand.id })),
-        ).rejects.toThrow(/route/i);
-        const r = await createBrief(
-          tx,
-          brief(am.user.id, {
-            nicheBrandId: brand.id,
-            nicheRoute: "junior_perfumer_development",
-            nicheRouteRationale: "Founder keen on mentoring",
-          }),
-        );
-        const reqs = await requirements(tx, r.briefId);
-        expect(
-          reqs.find((x) => x.requirementType === "niche_development_route"),
-        ).toMatchObject({ requiredRoleKey: "development_director" });
-        const [b] = await tx
-          .select()
-          .from(schema.briefs)
-          .where(eq(schema.briefs.id, r.briefId));
-        expect(b).toMatchObject({
-          nicheRoute: "junior_perfumer_development",
-          nicheRouteRationale: "Founder keen on mentoring",
-          nicheFfPreApproved: false,
-        });
-      });
-    });
-
-    it("band 3 with the charging model raises the Commercial Director charging model requirement", async () => {
-      await inRollback(async (tx) => {
-        const { am, brand } = await fixture(tx, 3);
-        const r = await createBrief(
-          tx,
-          brief(am.user.id, {
-            nicheBrandId: brand.id,
-            nicheRoute: "charging_model",
-            nicheRouteRationale: "Charge for development",
-          }),
-        );
-        const reqs = await requirements(tx, r.briefId);
-        expect(
-          reqs.find((x) => x.requirementType === "niche_charging_model"),
-        ).toMatchObject({ requiredRoleKey: "commercial_director" });
-      });
-    });
-
-    it("band 4 with decline gives a declined brief; with charging model it is scored normally", async () => {
-      await inRollback(async (tx) => {
-        const { am, brand } = await fixture(tx, 4);
-        const declined = await createBrief(
-          tx,
-          brief(am.user.id, {
-            nicheBrandId: brand.id,
-            nicheRoute: "decline",
-            nicheRouteRationale: "Not viable",
-            valuePotentialGbp: 900_000,
-            tier: "A",
-          }),
-        );
-        expect(declined).toMatchObject({
-          commercialDecision: "declined",
-          finalStatus: "declined",
-        });
-        const charged = await createBrief(
-          tx,
-          brief(am.user.id, {
-            nicheBrandId: brand.id,
-            nicheRoute: "charging_model",
-            nicheRouteRationale: "Charge",
-            valuePotentialGbp: 900_000,
-            tier: "A",
-          }),
-        );
-        expect(charged.commercialDecision).not.toBe("declined");
+        for (const band of [2, 3, 4] as const) {
+          const { am, brand } = await fixture(tx, band);
+          const r = await createBrief(
+            tx,
+            brief(am.user.id, {
+              nicheBrandId: brand.id,
+              valuePotentialGbp: 400_000,
+              tier: "A",
+              nicheRoute: "decline",
+              nicheRouteRationale: "ignored",
+              ppdFlag: false,
+            }),
+          );
+          expect(r).toMatchObject({
+            commercialDecision: "auto_approved",
+            finalStatus: "approved",
+            requirementCount: 0,
+          });
+          expect(r.approvalCode).not.toBeNull();
+          const reqs = await requirements(tx, r.briefId);
+          expect(reqs).toHaveLength(0);
+        }
       });
     });
 
@@ -412,16 +345,6 @@ describeIfDb(
             }),
           ),
         ).rejects.toThrow(/not current|belong/);
-        await expect(
-          createBrief(
-            tx,
-            brief(am.user.id, {
-              nicheBrandId: brand.id,
-              nicheRoute: "charging_model",
-              nicheRouteRationale: "x",
-            }),
-          ),
-        ).rejects.toThrow(/not allowed/);
         await expect(
           createBrief(
             tx,

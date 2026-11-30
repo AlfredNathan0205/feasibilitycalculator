@@ -61,7 +61,8 @@ export function AppShell({
               session.accessRoles.includes("auditor") ||
               session.accessRoles.includes("admin") ||
               (session.accessRoles.includes("approver") &&
-                session.approvalAuthorityRoles?.includes("commercial_director"))) && (
+                (session.approvalAuthorityRoles?.includes("general_manager") ||
+                  session.approvalAuthorityRoles?.includes("commercial_director")))) && (
               <NavLink href="/niche" icon="niche">
                 Niche brands
               </NavLink>

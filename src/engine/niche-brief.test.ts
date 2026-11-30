@@ -34,18 +34,20 @@ const ok = (d: ReturnType<typeof deriveNicheForBrief>) => {
 };
 
 describe("deriveNicheForBrief: the §6.3 derivation table", () => {
-  it("niche brand, current band 1: pre-approved with the generated rationale", () => {
+  it("niche brand with a current approved assessment: scoring is bypassed", () => {
     const d = ok(deriveNicheForBrief(base()));
     expect(d).toMatchObject({
-      nicheFfPreApproved: true,
+      nicheBypass: true,
+      nicheFfPreApproved: false,
       nicheBand: "strategic_partner",
-      nicheRoute: "standard",
+      nicheRoute: null,
       fineFragranceManualFlag: false,
     });
     expect(d.nicheFfRationale).toBe(
-      "Niche Brand Assessment NBA-2026-0042, score 86/100, Niche Tier 1 Strategic Partner, valid until 2027-11-11",
+      "Niche Brand Protocol: assessment NBA-2026-0042 approved, score 86/100, Niche Tier 1 Strategic Partner, valid until 2027-11-11",
     );
     expect(d.snapshot).toEqual({
+      scoringBypassed: true,
       assessmentId: "a1",
       reference: "NBA-2026-0042",
       frameworkVersion: 1,
@@ -55,16 +57,15 @@ describe("deriveNicheForBrief: the §6.3 derivation table", () => {
       validUntil: "2027-11-11",
     });
   });
-  it("niche brand, any other band: not pre-approved, no rationale", () => {
-    const d = ok(
-      deriveNicheForBrief(base({ current: cur("growth_partner", { score: 60 }) })),
-    );
-    expect(d).toMatchObject({
-      nicheFfPreApproved: false,
-      nicheFfRationale: null,
-      nicheBand: "growth_partner",
-      nicheRoute: "standard",
-    });
+  it("any band with a current approved assessment bypasses scoring", () => {
+    for (const band of [
+      "growth_partner",
+      "development_opportunity",
+      "charge_or_decline",
+    ] as const) {
+      const d = ok(deriveNicheForBrief(base({ current: cur(band, { score: 40 }) })));
+      expect(d).toMatchObject({ nicheBypass: true, nicheFfPreApproved: false, nicheBand: band });
+    }
   });
   it("niche brand, no current approved assessment: standard brief with a warning", () => {
     const d = ok(deriveNicheForBrief(base({ current: null })));
@@ -106,52 +107,26 @@ describe("deriveNicheForBrief: the §6.3 derivation table", () => {
 });
 
 describe("deriveNicheForBrief: routes (§6.4) and tamper checks (§6.8)", () => {
-  it("band 3 needs a route from its allowed set plus a rationale", () => {
-    const c = cur("development_opportunity", { score: 40 });
-    expect(deriveNicheForBrief(base({ current: c }))).toMatchObject({ ok: false });
-    expect(
-      deriveNicheForBrief(base({ current: c, route: "decline", routeRationale: "x" })),
-    ).toMatchObject({ ok: false, error: expect.stringMatching(/not allowed/) });
-    expect(
-      deriveNicheForBrief(base({ current: c, route: "charging_model" })),
-    ).toMatchObject({ ok: false, error: expect.stringMatching(/rationale/) });
+  it("routes sent by the client are ignored once the brand is approved under the protocol", () => {
     const d = ok(
       deriveNicheForBrief(
         base({
-          current: c,
-          route: "perfumer_passion_project",
-          routeRationale: "Founder is a perfumer",
+          current: cur("development_opportunity", { score: 40 }),
+          route: "decline",
+          routeRationale: "ignored",
         }),
       ),
     );
     expect(d).toMatchObject({
-      nicheRoute: "perfumer_passion_project",
-      nicheRouteRationale: "Founder is a perfumer",
-      nicheFfPreApproved: false,
+      nicheBypass: true,
+      nicheRoute: null,
+      nicheRouteRationale: null,
     });
   });
-  it("band 4 allows charging_model or decline only", () => {
-    const c = cur("charge_or_decline", { score: 10 });
+  it("a route without any current assessment is rejected", () => {
     expect(
-      ok(
-        deriveNicheForBrief(
-          base({ current: c, route: "decline", routeRationale: "Not viable" }),
-        ),
-      ).nicheRoute,
-    ).toBe("decline");
-    expect(
-      deriveNicheForBrief(
-        base({ current: c, route: "junior_perfumer_development", routeRationale: "x" }),
-      ),
+      deriveNicheForBrief(base({ current: null, route: "charging_model", routeRationale: "x" })),
     ).toMatchObject({ ok: false });
-  });
-  it("band 1 and 2 reject any route other than standard", () => {
-    expect(
-      deriveNicheForBrief(base({ route: "charging_model", routeRationale: "x" })),
-    ).toMatchObject({ ok: false });
-    expect(ok(deriveNicheForBrief(base({ route: "standard" }))).nicheRoute).toBe(
-      "standard",
-    );
   });
   it("rejects a client-supplied pre-approval with neither an assessment nor the manual flag", () => {
     expect(

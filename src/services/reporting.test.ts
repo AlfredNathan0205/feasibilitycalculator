@@ -41,9 +41,11 @@ describeIfDb("reporting (integration, against real accumulated data)", () => {
     )) as unknown as { count: number }[];
     const actualTotal = actualTotalRows[0]!.count;
     expect(total).toBe(actualTotal);
-    // Every row's finalStatus must be one of the three real enum values.
+    // Every row's finalStatus must be one of the real enum values.
     for (const r of rows) {
-      expect(["pending", "approved", "declined"]).toContain(r.finalStatus);
+      expect(["pending", "approved", "declined", "amendments_required"]).toContain(
+        r.finalStatus,
+      );
     }
   });
 

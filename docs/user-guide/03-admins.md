@@ -65,7 +65,7 @@ The score, the thresholds and the routing table live in a versioned **rule set**
 5. **Publish.** Publishing is only offered after a replay of the _current saved_ draft. It replaces the previous rule
    set (which is kept for history). Past briefs keep their original decision; only new briefs use the new rules.
 
-Current settings (v1): auto-approve above **115**, decline at or below **30**, short-deadline window **14 days**.
+Current settings (v1): auto-approve above **115**, decline at or below **30**, short-deadline window **21 days** (3 weeks, from v35).
 
 **Adding Tier T.** Tier T (Target account: always Commercial Director approval) is a separate tier from A. The
 tier list itself cannot be edited on screen. CPL IT runs a one-off job that creates a draft with Tier T added

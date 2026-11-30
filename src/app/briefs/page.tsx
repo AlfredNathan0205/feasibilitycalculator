@@ -9,7 +9,7 @@ import { StatusPill } from "../components/status-pill.js";
 import { getDb } from "../../lib/db.js";
 import { listAccountManagersWithBriefs } from "../../services/reporting.js";
 
-const STATUSES = ["pending", "approved", "declined"] as const;
+const STATUSES = ["pending", "amendments_required", "approved", "declined"] as const;
 // "A/T" is the legacy merged value on briefs submitted before A and T were split.
 const TIERS = ["A", "T", "A/T", "B", "C", "D"];
 
@@ -107,7 +107,8 @@ export default async function BriefsPage({
         <div className="chips" role="group" aria-label="Status">
           {[
             { v: undefined, t: "All" },
-            { v: "pending", t: "Pending" },
+            { v: "pending", t: "Pending approval" },
+            { v: "amendments_required", t: "Amendments required" },
             { v: "approved", t: "Approved" },
             { v: "declined", t: "Declined" },
           ].map((c) => (
@@ -233,6 +234,11 @@ export default async function BriefsPage({
                     </td>
                     <td>
                       <StatusPill status={b.finalStatus} />
+                      {b.finalStatus === "amendments_required" && (
+                        <span className="cell-sub">
+                          {b.returnedRequirements} returned to submitter
+                        </span>
+                      )}
                       {b.outstandingRequirements > 0 && (
                         <span className="cell-sub">
                           {b.outstandingRequirements} sign-off

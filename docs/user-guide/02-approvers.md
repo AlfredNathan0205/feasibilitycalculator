@@ -27,6 +27,7 @@ Declined").
 For each item you can:
 
 - **Approve**. Optionally add a comment.
+- **Request amendments**. Use this when you would approve if something changed (for example, a longer deadline). A **comment is mandatory** and says what must change. The brief goes back to the account manager.
 - **Reject**. A **comment is mandatory** and should say why: it is shown to the submitter on the brief.
 
 When several items of the same type are waiting, tick the ones you want and press **Approve selected**
@@ -38,8 +39,7 @@ Open the customer reference first if you want the full brief: inputs, score brea
 - **Approve:** the sign-off is cleared. When it was the last one outstanding, and the brief isn't
   commercially declined, the brief becomes **Approved** and the Approval Code is issued. The submitter (and the
   Account Manager of record) is emailed the code.
-- **Reject:** the sign-off is marked rejected with your comment, and the submitter is emailed with your comment. A
-  rejected sign-off does not clear the brief, so it stays without an Approval Code. (Talk to the submitter; if the brief should be stopped
+- **Reject:** the sign-off is marked rejected with your comment, and the submitter is emailed with your comment. The brief goes back to the account manager as **Amendments required**, even if another manager has already approved. The account manager amends and resubmits; your decision and comment stay on the record. (Talk to the submitter; if the brief should be stopped
   outright, ask the General Manager or an Admin.)
 
 Decisions can't be undone from the Approvals page. If you made a mistake, tell an Admin.

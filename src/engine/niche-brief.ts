@@ -36,6 +36,9 @@ export interface NicheBriefInput {
 }
 
 export interface NicheSnapshot {
+  /** True when the brief skipped scoring and sign-offs because its brand has a
+   * current approved assessment (Niche Brand Protocol). */
+  scoringBypassed?: boolean;
   assessmentId: string;
   reference: string;
   frameworkVersion: number;
@@ -49,6 +52,8 @@ export type NicheBriefDerivation =
   | {
       ok: true;
       nicheFfPreApproved: boolean;
+      /** The brand has a current approved assessment: no scoring, no sign-offs. */
+      nicheBypass: boolean;
       nicheFfRationale: string | null;
       nicheBand: NicheBand | null;
       nicheRoute: NicheRoute | null;
@@ -92,6 +97,7 @@ export function deriveNicheForBrief(input: NicheBriefInput): NicheBriefDerivatio
       return {
         ok: true,
         nicheFfPreApproved: true,
+        nicheBypass: false,
         nicheFfRationale: rationale,
         nicheBand: null,
         nicheRoute: null,
@@ -109,6 +115,7 @@ export function deriveNicheForBrief(input: NicheBriefInput): NicheBriefDerivatio
     return {
       ok: true,
       nicheFfPreApproved: false,
+      nicheBypass: false,
       nicheFfRationale: null,
       nicheBand: null,
       nicheRoute: null,
@@ -140,6 +147,7 @@ export function deriveNicheForBrief(input: NicheBriefInput): NicheBriefDerivatio
     return {
       ok: true,
       nicheFfPreApproved: false,
+      nicheBypass: false,
       nicheFfRationale: null,
       nicheBand: null,
       nicheRoute: null,
@@ -156,43 +164,27 @@ export function deriveNicheForBrief(input: NicheBriefInput): NicheBriefDerivatio
   const band = cur.framework.bands.find((b) => b.key === cur.band);
   if (!band) return fail(`Framework has no band "${cur.band}"`);
 
-  let chosen: NicheRoute;
-  let chosenRationale: string | null = null;
-  if (band.allowedRoutes.length === 1 && band.defaultRoute === band.allowedRoutes[0]) {
-    // Bands 1 and 2: automatic "standard" route, no choice shown.
-    if (route && route !== band.defaultRoute) {
-      return fail(`Route "${route}" is not allowed for this assessment band`);
-    }
-    chosen = band.defaultRoute;
-  } else {
-    if (!route) return fail("Choose a route for this brand's assessment band");
-    if (!band.allowedRoutes.includes(route)) {
-      return fail(`Route "${route}" is not allowed for this assessment band`);
-    }
-    if (!routeRationale) return fail("A rationale is required for the chosen route");
-    chosen = route;
-    chosenRationale = routeRationale;
-  }
-
-  const preApproved = cur.band === "strategic_partner";
+  // Niche Brand Protocol: a brand with a current approved assessment qualifies
+  // on its own. The brief is not scored and raises no sign-offs, so any route
+  // the client sends is ignored.
   const label = band.shortLabel.replace(/\s*·\s*/g, " ");
   return {
     ok: true,
-    nicheFfPreApproved: preApproved,
-    nicheFfRationale: preApproved
-      ? `Niche Brand Assessment ${cur.reference}, score ${cur.score}/${cur.framework.maxScore}, ${label}, valid until ${cur.validUntil}`
-      : null,
+    nicheFfPreApproved: false,
+    nicheBypass: true,
+    nicheFfRationale: `Niche Brand Protocol: assessment ${cur.reference} approved, score ${cur.score}/${cur.framework.maxScore}, ${label}, valid until ${cur.validUntil}`,
     nicheBand: cur.band,
-    nicheRoute: chosen,
-    nicheRouteRationale: chosenRationale,
+    nicheRoute: null,
+    nicheRouteRationale: null,
     fineFragranceManualFlag: false,
     snapshot: {
+      scoringBypassed: true,
       assessmentId: cur.id,
       reference: cur.reference,
       frameworkVersion: cur.frameworkVersion,
       score: cur.score,
       band: cur.band,
-      route: chosen,
+      route: "standard",
       validUntil: cur.validUntil,
     },
     warning: null,

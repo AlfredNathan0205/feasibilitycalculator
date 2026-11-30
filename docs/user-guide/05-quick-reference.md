@@ -24,7 +24,7 @@
 
 | Sign-off                  | Raised when                       | Role                                                         |
 | ------------------------- | --------------------------------- | ------------------------------------------------------------ |
-| Short deadline            | Deadline 14 days or fewer away    | Development Director                                         |
+| Short deadline            | Deadline 21 days (3 weeks) or fewer away    | Development Director                                         |
 | Creative (creation)       | Creation/Unknown, tier not A or T | Development Director                                         |
 | Creative (starting point) | Starting Point, tier C or D       | Development Director                                         |
 | Marketing / PPD / GCMS    | The box is ticked                 | Divisional Head Marketing / PPD Manager / Analytical Manager |

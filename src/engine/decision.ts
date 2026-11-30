@@ -42,6 +42,9 @@ export interface RequiredApproval {
 
 export interface DecisionInputs extends ScoringInputs {
   nicheFfPreApproved: boolean;
+  /** Niche Brand Protocol: the brand has a current approved assessment, so the
+   * brief is not scored and raises no sign-offs. */
+  nicheBypass?: boolean;
   /** Band of the current approved niche assessment at submission; null/absent
    * for every brief that does not involve a niche assessment (including every
    * row of the parity golden dataset). */
@@ -78,6 +81,24 @@ export function computeStageA(
   inputs: DecisionInputs,
   ruleSet: RuleSetPayload,
 ): StageAResult {
+  if (inputs.nicheBypass) {
+    // Scoring is skipped altogether: nothing is calculated and nothing can
+    // decline the brief.
+    return {
+      commercialDecision: "auto_approved",
+      score: 0,
+      scoreBreakdown: {
+        customerTier: 0,
+        valuePotential: 0,
+        newRework: 0,
+        briefType: 0,
+        customerApproval: 0,
+        strategicPriority: 0,
+        creativeApproach: 0,
+      },
+    };
+  }
+
   const { total, breakdown } = computeScore(inputs, ruleSet);
 
   let commercialDecision: CommercialDecision;
@@ -113,6 +134,9 @@ export function computeStageB(
   ruleSet: RuleSetPayload,
 ): RequiredApproval[] {
   const requirements: RequiredApproval[] = [];
+
+  // Niche Brand Protocol: an approved niche brand needs nobody else's sign-off.
+  if (inputs.nicheBypass) return requirements;
 
   const addIfEnabled = (type: RequirementType) => {
     const routing = ruleSet.routingTable[type];
@@ -176,4 +200,19 @@ export function computeStageB(
   if (inputs.nicheRoute === "charging_model") addIfEnabled("niche_charging_model");
 
   return requirements;
+}
+
+/**
+ * Stage A and Stage B together, with one extra rule: a brief the score has
+ * declined raises no sign-offs at all. Nobody is asked, nobody is emailed, and
+ * the brief stays visible only in the lists and the dashboard.
+ */
+export function computeOutcome(
+  inputs: DecisionInputs,
+  ruleSet: RuleSetPayload,
+): { stageA: StageAResult; requirements: RequiredApproval[] } {
+  const stageA = computeStageA(inputs, ruleSet);
+  const requirements =
+    stageA.commercialDecision === "declined" ? [] : computeStageB(inputs, ruleSet);
+  return { stageA, requirements };
 }

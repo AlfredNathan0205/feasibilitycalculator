@@ -406,3 +406,12 @@ Agreed order: build capabilities first, then migrate to CPL's Azure.
       and `decideRequirement` rejected deciding anything not in state
       `pending`, so a revoked requirement was invisible to approvers and
       permanently undecidable — fixed both, added a regression test.
+
+- [x] **Nov 2026 amendments**: auto-declined briefs route to nobody and are
+      tracked on the dashboard; 21-day short-deadline window (rule set
+      draft); GCMS covered by Jo and Claire; "Amendments required" status
+      with amend-and-resubmit (only what changed re-approved, history kept
+      in superseded requirements and `brief_revisions`); Niche Brand
+      Protocol bypasses scoring and sign-offs; General Manager reviews niche
+      assessments. Also fixed: jsonb values written through a replacement DB
+      pool were double-encoded (strings instead of objects).

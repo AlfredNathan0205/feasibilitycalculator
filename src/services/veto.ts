@@ -12,7 +12,7 @@
  * veto, returns the vetoed requirement to pending, and recomputes the
  * brief's status. A reason is mandatory and everything is audited.
  */
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../db/schema.js";
 import { NotFoundError, ValidationError } from "./decide-requirement.js";
@@ -34,6 +34,9 @@ export async function vetoRequirement(
       .where(eq(schema.approvalRequirements.id, input.requirementId));
     if (!requirement)
       throw new NotFoundError(`No requirement with id ${input.requirementId}`);
+    if (requirement.supersededAt) {
+      throw new ValidationError("This sign-off was closed when the brief was amended");
+    }
     if (requirement.state !== "pending" && requirement.state !== "revoked") {
       throw new ValidationError(
         `Only an open requirement can be vetoed; this one is "${requirement.state}"`,
@@ -204,6 +207,7 @@ export async function listOpenRequirementsForVeto(db: Db) {
     .where(
       and(
         inArray(schema.approvalRequirements.state, ["pending", "revoked"]),
+        isNull(schema.approvalRequirements.supersededAt),
         eq(schema.decisions.finalStatus, "pending"),
       ),
     );

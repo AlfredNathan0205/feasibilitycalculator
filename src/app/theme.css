@@ -389,6 +389,10 @@ label {
   background: var(--cpl-amber-tint);
   color: var(--cpl-amber);
 }
+.status-amendments_required {
+  background: var(--cpl-purple-tint);
+  color: var(--cpl-purple-ink);
+}
 .niche-strategic_partner,
 .niche-growth_partner,
 .niche-development_opportunity,
@@ -454,6 +458,9 @@ label {
 }
 .seg-declined {
   background: #d4605c;
+}
+.seg-amendments_required {
+  background: #7b5ea7;
 }
 .outcome-split {
   display: flex;

@@ -76,7 +76,7 @@ describe("scoring", () => {
 
 describe("validateNicheFramework", () => {
   it("v1 is valid", () =>
-    expect(validateNicheFramework(fw, ["commercial_director"])).toEqual([]));
+    expect(validateNicheFramework(fw, ["general_manager"])).toEqual([]));
   it("duplicate keys", () => {
     const f = clone();
     f.sections[0]!.criteria[1]!.key = f.sections[0]!.criteria[0]!.key;
@@ -110,7 +110,7 @@ describe("validateNicheFramework", () => {
     expect(validateNicheFramework(f).join()).toMatch(/exactly once/);
   });
   it("reviewer role must be an approval-authority role", () => {
-    expect(validateNicheFramework(fw, ["general_manager"]).join()).toMatch(
+    expect(validateNicheFramework(fw, ["commercial_director"]).join()).toMatch(
       /reviewerRoleKey/,
     );
   });

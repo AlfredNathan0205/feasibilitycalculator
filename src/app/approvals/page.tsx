@@ -87,7 +87,9 @@ export default async function ApprovalsPage() {
     if (!session) return;
 
     const requirementId = String(formData.get("requirementId"));
-    const decision = formData.get("decision") === "reject" ? "reject" : "approve";
+    const raw = formData.get("decision");
+    const decision =
+      raw === "reject" ? "reject" : raw === "request_amendments" ? "request_amendments" : "approve";
     const comment = String(formData.get("comment") ?? "");
 
     const db = getDb();
@@ -116,12 +118,18 @@ export default async function ApprovalsPage() {
       throw err;
     }
 
-    await decideRequirement(db, {
-      requirementId,
-      decidedBy: session.userId,
-      decision,
-      comment: comment || null,
-    });
+    try {
+      await decideRequirement(db, {
+        requirementId,
+        decidedBy: session.userId,
+        decision,
+        comment: comment || null,
+      });
+    } catch (err) {
+      // A missing comment on reject / request amendments, or a sign-off that was
+      // already decided or returned: refresh and show the current state.
+      if (!(err instanceof ValidationError)) throw err;
+    }
     revalidatePath("/approvals");
   }
 
@@ -307,7 +315,7 @@ export default async function ApprovalsPage() {
                           />
                           <textarea
                             name="comment"
-                            placeholder="Comment (required to reject)"
+                            placeholder="Comment (required to request amendments or reject)"
                             rows={1}
                             style={{ flex: 1 }}
                           />
@@ -318,6 +326,14 @@ export default async function ApprovalsPage() {
                             className="btn btn-primary"
                           >
                             Approve
+                          </button>
+                          <button
+                            type="submit"
+                            name="decision"
+                            value="request_amendments"
+                            className="btn"
+                          >
+                            Request amendments
                           </button>
                           <button
                             type="submit"

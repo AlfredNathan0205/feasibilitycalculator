@@ -101,7 +101,13 @@ function monthLabel(m: string) {
   return `${MONTHS[Number(mo) - 1] ?? mo} ${String(y).slice(2)}`;
 }
 
-const STATUS_ORDER = ["approved", "pending", "declined"] as const;
+const STATUS_ORDER = ["approved", "pending", "amendments_required", "declined"] as const;
+const STATUS_LEGEND: Record<string, string> = {
+  approved: "Approved",
+  pending: "Pending",
+  amendments_required: "Amendments required",
+  declined: "Declined",
+};
 
 /** Briefs per month, stacked by outcome. Plain divs: no charting library for four series. */
 function OutcomeColumns({ rows }: { rows: DashboardSummary["volumeOutcomeMixByMonth"] }) {
@@ -141,7 +147,7 @@ function OutcomeColumns({ rows }: { rows: DashboardSummary["volumeOutcomeMixByMo
       <div className="legend">
         {STATUS_ORDER.map((k) => (
           <span key={k}>
-            <i className={`seg-${k}`} /> {k[0]!.toUpperCase() + k.slice(1)}
+            <i className={`seg-${k}`} /> {STATUS_LEGEND[k]}
           </span>
         ))}
       </div>
@@ -171,7 +177,8 @@ export function DashboardPanels({
   const approved = byStatus("approved");
   const pending = byStatus("pending");
   const declined = byStatus("declined");
-  const total = approved + pending + declined;
+  const amendments = byStatus("amendments_required");
+  const total = approved + pending + declined + amendments;
   const pct = (n: number) => (total > 0 ? Math.round((n / total) * 100) : 0);
   const totalValue = summary.monthlyActivity.reduce(
     (n, r) => n + Number(r.valuePotentialGbp),
@@ -203,6 +210,11 @@ export function DashboardPanels({
           <div className="kpi-caption">{pct(pending)}% of briefs</div>
         </div>
         <div className="kpi-card">
+          <div className="kpi-label">Amendments required</div>
+          <div className="kpi-value">{amendments.toLocaleString("en-GB")}</div>
+          <div className="kpi-caption">{pct(amendments)}% of briefs</div>
+        </div>
+        <div className="kpi-card">
           <div className="kpi-label">Declined</div>
           <div className="kpi-value">{declined.toLocaleString("en-GB")}</div>
           <div className="kpi-caption">{pct(declined)}% of briefs</div>
@@ -212,6 +224,7 @@ export function DashboardPanels({
       <div className="outcome-split" aria-hidden="true">
         <span className="seg-approved" style={{ flexGrow: approved }} />
         <span className="seg-pending" style={{ flexGrow: pending }} />
+        <span className="seg-amendments_required" style={{ flexGrow: amendments }} />
         <span className="seg-declined" style={{ flexGrow: declined }} />
       </div>
 
@@ -393,6 +406,7 @@ export function DashboardPanels({
               { key: "total", label: "Briefs", num: true },
               { key: "approved", label: "Approved", num: true },
               { key: "pending", label: "Pending", num: true },
+              { key: "amendmentsRequired", label: "Amendments", num: true },
               { key: "declined", label: "Declined", num: true },
               { key: "outstandingSignOffs", label: "Sign-offs waiting", num: true },
               {
@@ -416,6 +430,44 @@ export function DashboardPanels({
           />
         </Panel>
       )}
+
+      <Panel
+        title="Auto-declined briefs"
+        note="Briefs the score declined without asking a manager. Nobody is notified, so they are watched here, by customer and Account Manager, to check the triage is filtering the right opportunities."
+      >
+        {summary.autoDeclined.length === 0 ? (
+          <p className="helptext" style={{ margin: 0 }}>
+            No briefs have been auto-declined.
+          </p>
+        ) : (
+          <SimpleTable
+            columns={[
+              {
+                key: "customerReference",
+                label: "Customer",
+                render: (v) => <strong>{String(v)}</strong>,
+              },
+              ...(filtered
+                ? []
+                : [{ key: "accountManagerName", label: "Account Manager" }]),
+              { key: "count", label: "Briefs", num: true },
+              { key: "avgScore", label: "Average score", num: true },
+              {
+                key: "valuePotentialGbp",
+                label: "Value potential",
+                num: true,
+                format: (v) => `£${Number(v).toLocaleString("en-GB")}`,
+              },
+              {
+                key: "lastSubmittedAt",
+                label: "Latest",
+                format: (v) => new Date(String(v)).toLocaleDateString("en-GB"),
+              },
+            ]}
+            rows={summary.autoDeclined as unknown as Record<string, unknown>[]}
+          />
+        )}
+      </Panel>
 
       <Panel title="Pre-approvals by submitter" note="Revocations are highlighted.">
         <SimpleTable

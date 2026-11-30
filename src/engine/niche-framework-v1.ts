@@ -137,5 +137,5 @@ export const NICHE_FRAMEWORK_V1: NicheFrameworkPayload = {
   maxScore: 100,
   validityMonths: 12,
   expiryReminderDays: 30,
-  reviewerRoleKey: "commercial_director",
+  reviewerRoleKey: "general_manager",
 };

@@ -279,7 +279,7 @@ describeIfDb("notification emails (integration, each test rolls back)", () => {
     });
   });
 
-  it("emails the submitter with the approver's comment when a sign-off is rejected", async () => {
+  it("emails the submitter with the approver's comment when a sign-off is rejected (brief returned for amendments)", async () => {
     await inRollback(async (tx) => {
       await clearHolders(tx, ["ppd_manager"]);
       const submitter = await user(tx, "submitter");
@@ -299,7 +299,7 @@ describeIfDb("notification emails (integration, each test rolls back)", () => {
         decision: "reject",
         comment: "No PPD capacity before March",
       });
-      const rows = await notificationsFor(tx, created.briefId, "requirement_rejected");
+      const rows = await notificationsFor(tx, created.briefId, "amendments_required");
       expect(rows).toHaveLength(1);
       expect(rows[0]!.recipientId).toBe(submitter.id);
       expect((rows[0]!.payload as Record<string, unknown>).comment).toBe(

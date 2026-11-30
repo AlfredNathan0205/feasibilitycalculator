@@ -73,6 +73,9 @@ export const finalStatusEnum = pgEnum("final_status", [
   "pending",
   "approved",
   "declined",
+  // A manager rejected a sign-off or asked for changes. The brief goes back to
+  // its submitter, who amends it and resubmits (no new brief is raised).
+  "amendments_required",
 ]);
 
 /**
@@ -103,6 +106,9 @@ export const requirementStateEnum = pgEnum("requirement_state", [
   "rejected",
   "pre_approved",
   "revoked",
+  // The manager asked for changes before they can approve (conditional
+  // approval). Like "rejected", it sends the brief back to the submitter.
+  "amendments_requested",
 ]);
 
 export const notificationChannelEnum = pgEnum("notification_channel", ["email"]);
@@ -483,6 +489,11 @@ export const decisions = pgTable(
     // Snapshot of the niche assessment in force at decision time (spec §4.7):
     // { assessmentId, reference, frameworkVersion, score, band, route, validUntil }
     nicheSnapshot: jsonb("niche_snapshot"),
+    // Resubmission round: 0 for the original submission, +1 each time the
+    // submitter amends and resubmits. `amendmentsRequestedAt` is set while the
+    // brief is waiting for the submitter.
+    revision: integer("revision").notNull().default(0),
+    amendmentsRequestedAt: timestamp("amendments_requested_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -493,6 +504,37 @@ export const decisions = pgTable(
       "decisions_code_only_when_approved_ck",
       sql`${t.approvalCode} IS NULL OR ${t.finalStatus} = 'approved'`,
     ),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// brief_revisions — what a brief and its decision looked like before each
+// amendment. The brief row always holds the latest answers; this keeps the
+// earlier ones (the sign-off decisions and comments of earlier rounds stay in
+// approval_requirements, marked superseded).
+// ---------------------------------------------------------------------------
+
+export const briefRevisions = pgTable(
+  "brief_revisions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    briefId: uuid("brief_id")
+      .notNull()
+      .references(() => briefs.id),
+    // The round these answers belonged to (0 = original submission).
+    revision: integer("revision").notNull(),
+    inputs: jsonb("inputs").notNull(),
+    decisionSnapshot: jsonb("decision_snapshot").notNull(),
+    // Why it came back, as the managers wrote it.
+    returnedBecause: jsonb("returned_because"),
+    amendedBy: uuid("amended_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("brief_revisions_brief_revision_key").on(t.briefId, t.revision),
+    index("brief_revisions_brief_id_idx").on(t.briefId),
   ],
 );
 
@@ -543,6 +585,15 @@ export const approvalRequirements = pgTable(
     escalatedAt: timestamp("escalated_at", { withTimezone: true }),
     escalationReason: text("escalation_reason"),
 
+    // Amendments: when a returned brief is resubmitted, a sign-off that has to
+    // be asked again (or no longer applies) is closed here rather than deleted,
+    // so every earlier decision and comment stays on record. A superseded row is
+    // never actionable and never counts as outstanding. `round` is the
+    // resubmission round the row belongs to (0 = the original submission).
+    round: integer("round").notNull().default(0),
+    supersededAt: timestamp("superseded_at", { withTimezone: true }),
+    supersededReason: text("superseded_reason"),
+
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -552,7 +603,7 @@ export const approvalRequirements = pgTable(
     uniqueIndex("approval_requirements_revoke_token_hash_key").on(t.revokeTokenHash),
     check(
       "approval_requirements_rejection_comment_ck",
-      sql`${t.state} <> 'rejected' OR (${t.comment} IS NOT NULL AND length(btrim(${t.comment})) > 0)`,
+      sql`${t.state}::text NOT IN ('rejected', 'amendments_requested') OR (${t.comment} IS NOT NULL AND length(btrim(${t.comment})) > 0)`,
     ),
     check(
       "approval_requirements_pre_approval_fields_ck",

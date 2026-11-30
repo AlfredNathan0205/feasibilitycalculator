@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { computeStageA, computeStageB } from "../../../engine/decision.js";
+import { computeOutcome } from "../../../engine/decision.js";
 import type { RuleSetPayload } from "../../../engine/scoring.js";
 import {
   deriveNicheForBrief,
@@ -75,7 +75,7 @@ interface NicheOptions {
   frameworks: Record<string, { version: number; payload: NicheFrameworkPayload }>;
 }
 
-interface FormState {
+export interface FormState {
   customerReference: string;
   tier: string;
   valuePotentialGbp: string;
@@ -139,7 +139,7 @@ type SubmitResult =
 
 const DECISION_LABEL: Record<string, string> = {
   auto_approved: "Auto-Approved",
-  pending: "Pending Approval",
+  pending: "Pending approval",
   declined: "Declined",
 };
 
@@ -163,12 +163,18 @@ function stripNicheUiState(f: FormState) {
   return rest;
 }
 
-export function BriefForm() {
+export interface AmendMode {
+  briefId: string;
+  customerReference: string;
+  initial: Partial<FormState>;
+}
+
+export function BriefForm({ amend }: { amend?: AmendMode } = {}) {
   const [ruleSet, setRuleSet] = useState<RuleSetPayload | null>(null);
   const [roleHolders, setRoleHolders] = useState<
     { roleKey: string; userId: string; displayName: string }[]
   >([]);
-  const [form, setForm] = useState<FormState>(initialState);
+  const [form, setForm] = useState<FormState>(() => ({ ...initialState, ...(amend?.initial ?? {}) }));
   const [nicheOptions, setNicheOptions] = useState<NicheOptions | null>(null);
   const [preApprovals, setPreApprovals] = useState<
     Record<string, { enabled: boolean; nominatedManagerId: string; comment: string }>
@@ -271,7 +277,7 @@ export function BriefForm() {
     if (!ruleSet) return null;
     const value = Number(form.valuePotentialGbp) || 0;
     try {
-      const stageA = computeStageA(
+      const { stageA, requirements } = computeOutcome(
         {
           customerTier: form.tier,
           valuePotentialGbp: value,
@@ -281,25 +287,7 @@ export function BriefForm() {
           strategicPriority: form.strategicPriority,
           creativeApproach: form.creativeApproach,
           nicheFfPreApproved: niche.derived.ok && niche.derived.nicheFfPreApproved,
-          nicheBand: niche.derived.ok ? niche.derived.nicheBand : null,
-          nicheRoute: niche.derived.ok ? niche.derived.nicheRoute : null,
-          marketingFlag: form.marketingFlag,
-          ppdFlag: form.ppdFlag,
-          gcmsFlag: form.gcmsFlag,
-          daysUntilDeadline: daysUntilDeadline ?? 9999,
-        },
-        ruleSet,
-      );
-      const requirements = computeStageB(
-        {
-          customerTier: form.tier,
-          valuePotentialGbp: value,
-          newRework: form.newRework,
-          briefType: form.briefType,
-          customerApproval: form.customerApproval,
-          strategicPriority: form.strategicPriority,
-          creativeApproach: form.creativeApproach,
-          nicheFfPreApproved: niche.derived.ok && niche.derived.nicheFfPreApproved,
+          nicheBypass: niche.derived.ok && niche.derived.nicheBypass,
           nicheBand: niche.derived.ok ? niche.derived.nicheBand : null,
           nicheRoute: niche.derived.ok ? niche.derived.nicheRoute : null,
           marketingFlag: form.marketingFlag,
@@ -324,7 +312,7 @@ export function BriefForm() {
     setSubmitting(true);
     setResult(null);
     try {
-      const res = await fetch("/api/briefs", {
+      const res = await fetch(amend ? `/api/briefs/${amend.briefId}/resubmit` : "/api/briefs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -344,7 +332,9 @@ export function BriefForm() {
               : null,
           strategicPriorityRationale: form.strategicPriorityRationale || null,
           pvReference: form.pvReference || null,
-          preApprovals: Object.fromEntries(
+          preApprovals: amend
+            ? {}
+            : Object.fromEntries(
             Object.entries(preApprovals)
               .filter(([, v]) => v.enabled && v.nominatedManagerId && v.comment.trim())
               .map(([type, v]) => [
@@ -386,7 +376,13 @@ export function BriefForm() {
           : "pending";
     return (
       <div className="card">
-        <h2>Outcome</h2>
+        <h2>{amend ? "Resubmitted" : "Outcome"}</h2>
+        {amend && (
+          <p className="helptext">
+            Your amendments have been saved. Sign-offs that were already approved and are not
+            affected by your changes stay approved; the rest have gone back to the managers.
+          </p>
+        )}
 
         {/* Two-part outcome display, per spec §9: commercial decision and
             outstanding approvals are always shown as separate facts, never
@@ -706,6 +702,10 @@ export function BriefForm() {
                               {nicheBrandChoice.current?.assessor}, reviewed by{" "}
                               {nicheBrandChoice.current?.reviewer}.
                             </div>
+                            <div className="helptext" style={{ margin: "0.4em 0 0" }}>
+                              This brand is already approved under the Niche Brand Protocol,
+                              so scoring and sign-offs are skipped.
+                            </div>
                           </div>
                         ) : (
                           <p
@@ -725,7 +725,7 @@ export function BriefForm() {
                           </p>
                         ))}
 
-                      {niche.band && niche.band.allowedRoutes.length > 1 && (
+                      {niche.band && !(niche.derived.ok && niche.derived.nicheBypass) && niche.band.allowedRoutes.length > 1 && (
                         <div style={{ marginTop: "0.6em" }}>
                           <label htmlFor="nicheRoute">
                             Route for this brand (required)
@@ -888,9 +888,11 @@ export function BriefForm() {
               <div className="helptext" style={{ margin: "0.4em 0 0" }}>
                 Niche outcome: {BAND_LABELS[niche.derived.snapshot.band]} (
                 {niche.derived.snapshot.reference})
-                {niche.derived.nicheFfPreApproved
-                  ? ", so the commercial decision is auto-approved"
-                  : `, route: ${ROUTE_LABELS[niche.derived.snapshot.route]}`}
+                {niche.derived.nicheBypass
+                  ? ". Scoring and sign-offs are skipped because the brand is already approved"
+                  : niche.derived.nicheFfPreApproved
+                    ? ", so the commercial decision is auto-approved"
+                    : `, route: ${ROUTE_LABELS[niche.derived.snapshot.route]}`}
                 .
               </div>
             )}
@@ -925,7 +927,7 @@ export function BriefForm() {
             })()}
           </div>
 
-          {preview.requirements.length > 0 && (
+          {!amend && preview.requirements.length > 0 && (
             <div style={{ marginTop: "1rem" }}>
               <div className="helptext" style={{ marginBottom: "0.4em" }}>
                 Will require approval from
@@ -1097,9 +1099,11 @@ export function BriefForm() {
               <div className="helptext" style={{ margin: "0.4em 0 0" }}>
                 Niche outcome: {BAND_LABELS[niche.derived.snapshot.band]} (
                 {niche.derived.snapshot.reference})
-                {niche.derived.nicheFfPreApproved
-                  ? ", so the commercial decision is auto-approved"
-                  : `, route: ${ROUTE_LABELS[niche.derived.snapshot.route]}`}
+                {niche.derived.nicheBypass
+                  ? ". Scoring and sign-offs are skipped because the brand is already approved"
+                  : niche.derived.nicheFfPreApproved
+                    ? ", so the commercial decision is auto-approved"
+                    : `, route: ${ROUTE_LABELS[niche.derived.snapshot.route]}`}
                 .
               </div>
             )}
@@ -1131,7 +1135,7 @@ export function BriefForm() {
             Back
           </button>
           <button type="submit" className="btn btn-primary" disabled={submitting}>
-            {submitting ? "Submitting…" : "Submit brief"}
+            {submitting ? "Submitting…" : amend ? "Resubmit brief" : "Submit brief"}
           </button>
         </div>
       )}

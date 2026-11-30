@@ -57,6 +57,11 @@ export default async function BriefDetailPage({
   const { brief, decision } = detail;
   const breakdown = (decision.scoreBreakdown ?? {}) as Record<string, number>;
   const isAdmin = hasAccessRole(session, "admin");
+  const currentRequirements = detail.requirements.filter((r) => !r.supersededAt);
+  const earlierRequirements = detail.requirements.filter((r) => r.supersededAt);
+  const canAmend =
+    decision.finalStatus === "amendments_required" &&
+    (brief.submittedBy === session.userId || brief.onBehalfOf === session.userId);
   const niche = decision.nicheSnapshot as {
     assessmentId: string;
     reference: string;
@@ -65,6 +70,7 @@ export default async function BriefDetailPage({
     band: string;
     route: string;
     validUntil: string;
+    scoringBypassed?: boolean;
   } | null;
   const [nicheBrand] = brief.nicheBrandId
     ? await getDb()
@@ -150,6 +156,40 @@ export default async function BriefDetailPage({
           </div>
         )}
 
+        {decision.finalStatus === "amendments_required" && (
+          <div
+            className="card"
+            role="status"
+            style={{ marginBottom: "1rem", borderColor: "var(--cpl-purple-border)" }}
+          >
+            <strong>Amendments required.</strong> A manager has returned this brief. Change what
+            they asked for and resubmit it; you do not need to raise a new request.
+            <ul style={{ margin: "0.6rem 0" }}>
+              {currentRequirements
+                .filter((r) => r.state === "rejected" || r.state === "amendments_requested")
+                .map((r) => (
+                  <li key={r.id}>
+                    <strong>{r.decidedByName ?? "A manager"}</strong> (
+                    {REQUIREMENT_LABELS[r.requirementType] ?? r.requirementType}){" "}
+                    {r.state === "rejected" ? "rejected" : "asked for amendments"}:{" "}
+                    &ldquo;{r.comment}&rdquo;
+                  </li>
+                ))}
+            </ul>
+            {canAmend ? (
+              <a href={`/briefs/${id}/amend`} className="btn btn-primary">
+                Amend and resubmit
+              </a>
+            ) : (
+              <span className="helptext">
+                Only {detail.submitterName ?? "the submitter"}
+                {detail.onBehalfOfName ? ` or ${detail.onBehalfOfName}` : ""} can amend this
+                brief.
+              </span>
+            )}
+          </div>
+        )}
+
         <div className="kpi-strip">
           <div className="kpi-card">
             <div className="kpi-label">Score</div>
@@ -206,11 +246,15 @@ export default async function BriefDetailPage({
                           {niche.reference}
                         </a>{" "}
                         (framework v{niche.frameworkVersion}, valid until{" "}
-                        {new Date(niche.validUntil).toLocaleDateString("en-GB")}). Route:{" "}
-                        {NICHE_ROUTE_LABELS[niche.route] ?? niche.route}
-                        {brief.nicheRouteRationale
-                          ? ` — ${brief.nicheRouteRationale}`
-                          : ""}
+                        {new Date(niche.validUntil).toLocaleDateString("en-GB")}).{" "}
+                        {niche.scoringBypassed ? (
+                          "Scoring and sign-offs skipped: the brand is already approved under the Niche Brand Protocol."
+                        ) : (
+                          <>
+                            Route: {NICHE_ROUTE_LABELS[niche.route] ?? niche.route}
+                            {brief.nicheRouteRationale ? ` — ${brief.nicheRouteRationale}` : ""}
+                          </>
+                        )}
                       </div>
                     ) : (
                       <div className="helptext">
@@ -285,9 +329,11 @@ export default async function BriefDetailPage({
 
         <div className="card" style={{ marginTop: "1.25rem" }}>
           <h2>Approval requirements</h2>
-          {detail.requirements.length === 0 ? (
+          {currentRequirements.length === 0 ? (
             <p className="helptext" style={{ margin: 0 }}>
-              No additional approvals were required.
+              {decision.commercialDecision === "declined"
+                ? "Declined on score: no sign-offs were requested."
+                : "No additional approvals were required."}
             </p>
           ) : (
             <table className="data-table">
@@ -302,7 +348,7 @@ export default async function BriefDetailPage({
                 </tr>
               </thead>
               <tbody>
-                {detail.requirements.map((r) => (
+                {currentRequirements.map((r) => (
                   <tr key={r.id}>
                     <td>{REQUIREMENT_LABELS[r.requirementType] ?? r.requirementType}</td>
                     <td>{r.requiredRoleKey.replace(/_/g, " ")}</td>
@@ -320,6 +366,53 @@ export default async function BriefDetailPage({
             </table>
           )}
         </div>
+
+        {(earlierRequirements.length > 0 || detail.revisions.length > 0) && (
+          <div className="card" style={{ marginTop: "1.25rem" }}>
+            <h2>Earlier rounds</h2>
+            <p className="helptext">
+              Decisions and comments from before this brief was amended are kept here.
+            </p>
+            {earlierRequirements.length > 0 && (
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Requirement</th>
+                    <th>Role</th>
+                    <th>State</th>
+                    <th>Decided by</th>
+                    <th>When</th>
+                    <th>Comment</th>
+                    <th>Closed because</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {earlierRequirements.map((r) => (
+                    <tr key={r.id}>
+                      <td>{REQUIREMENT_LABELS[r.requirementType] ?? r.requirementType}</td>
+                      <td>{r.requiredRoleKey.replace(/_/g, " ")}</td>
+                      <td>{REQUIREMENT_STATE_LABELS[r.state] ?? r.state}</td>
+                      <td>{r.decidedByName ?? "—"}</td>
+                      <td>{fmtDateTime(r.decidedAt)}</td>
+                      <td>{r.comment ?? "—"}</td>
+                      <td>{r.supersededReason ?? "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {detail.revisions.length > 0 && (
+              <ul style={{ marginTop: "1rem" }}>
+                {detail.revisions.map((rev) => (
+                  <li key={rev.revision}>
+                    Amended {fmtDateTime(rev.createdAt)} by {rev.amendedByName ?? "—"}
+                    {" "}(replaced version {rev.revision + 1})
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
 
         {session.accessRoles.some((r) => r === "admin" || r === "auditor") && (
           <div className="card" style={{ marginTop: "1.25rem" }}>

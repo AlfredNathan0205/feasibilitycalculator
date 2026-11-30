@@ -20,7 +20,10 @@ import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../db/schema.js";
 import { listBriefOwnerRecipients } from "./notifications/recipients.js";
 import { issueUniqueApprovalCode } from "./issue-approval-code.js";
-import { SATISFIED_REQUIREMENT_STATES } from "./satisfied-states.js";
+import {
+  RETURNED_REQUIREMENT_STATES,
+  SATISFIED_REQUIREMENT_STATES,
+} from "./satisfied-states.js";
 import { verifyRevokeToken } from "../engine/revoke-token.js";
 
 export class ValidationError extends Error {
@@ -40,18 +43,24 @@ export class NotFoundError extends Error {
 export interface DecideRequirementInput {
   requirementId: string;
   decidedBy: string;
-  decision: "approve" | "reject";
-  /** Mandatory when decision is "reject" (§9: "Rejection comments are
-   * mandatory"). Optional on approve. */
+  /**
+   * approve: clears the sign-off.
+   * reject: the manager declines it. The brief goes back to its submitter.
+   * request_amendments: the manager will approve once something changes (for
+   * example a longer deadline). The brief goes back to its submitter.
+   */
+  decision: "approve" | "reject" | "request_amendments";
+  /** Mandatory when decision is "reject" or "request_amendments" (§9:
+   * "Rejection comments are mandatory"). Optional on approve. */
   comment?: string | null;
 }
 
 export interface DecideRequirementResult {
   requirementId: string;
-  requirementState: "approved" | "rejected";
+  requirementState: "approved" | "rejected" | "amendments_requested";
   briefId: string;
   decisionId: string;
-  finalStatus: "pending" | "approved" | "declined";
+  finalStatus: "pending" | "approved" | "declined" | "amendments_required";
   approvalCode: string | null;
   /** True only when this specific call is what pushed the brief over the
    * line into fully-clear — useful for the caller to decide whether to
@@ -66,6 +75,9 @@ export async function decideRequirement(
 ): Promise<DecideRequirementResult> {
   if (input.decision === "reject" && !input.comment?.trim()) {
     throw new ValidationError("A comment is required to reject a requirement");
+  }
+  if (input.decision === "request_amendments" && !input.comment?.trim()) {
+    throw new ValidationError("A comment is required to ask for amendments");
   }
 
   return db.transaction(async (tx) => {
@@ -86,15 +98,37 @@ export async function decideRequirement(
       );
     }
 
-    const newState = input.decision === "approve" ? "approved" : "rejected";
+    if (requirement.supersededAt) {
+      throw new ValidationError("This sign-off was replaced by an amended brief");
+    }
+
+    const newState =
+      input.decision === "approve"
+        ? "approved"
+        : input.decision === "reject"
+          ? "rejected"
+          : "amendments_requested";
 
     const [vetoCheck] = await tx
-      .select({ vetoedAt: schema.decisions.vetoedAt })
+      .select({
+        vetoedAt: schema.decisions.vetoedAt,
+        finalStatus: schema.decisions.finalStatus,
+      })
       .from(schema.decisions)
       .where(eq(schema.decisions.id, requirement.decisionId));
     if (vetoCheck?.vetoedAt) {
       throw new ValidationError(
         "This brief was vetoed by the General Manager; an Admin must reverse the veto first",
+      );
+    }
+    // Only a brief that is waiting for sign-offs can be decided. One that was
+    // declined on score has none to give, and one sent back to its submitter
+    // stays parked until they resubmit it.
+    if (vetoCheck && vetoCheck.finalStatus !== "pending") {
+      throw new ValidationError(
+        vetoCheck.finalStatus === "amendments_required"
+          ? "This brief has been returned to its submitter for amendments. It comes back for sign-off once they resubmit it"
+          : `This brief is ${vetoCheck.finalStatus}, so it is not waiting for a sign-off`,
       );
     }
 
@@ -118,21 +152,32 @@ export async function decideRequirement(
       );
     }
 
+    // Sign-offs replaced by an amendment are history, not part of the outcome.
     const allRequirements = await tx
       .select({ state: schema.approvalRequirements.state })
       .from(schema.approvalRequirements)
-      .where(eq(schema.approvalRequirements.decisionId, decision.id));
+      .where(
+        and(
+          eq(schema.approvalRequirements.decisionId, decision.id),
+          isNull(schema.approvalRequirements.supersededAt),
+        ),
+      );
 
     const allSatisfied = allRequirements.every((r) =>
       SATISFIED_REQUIREMENT_STATES.has(r.state),
     );
+    // Any one manager declining or asking for changes sends the whole brief
+    // back to its submitter, whatever the others have said.
+    const returned = allRequirements.some((r) => RETURNED_REQUIREMENT_STATES.has(r.state));
 
-    const newFinalStatus: "pending" | "approved" | "declined" =
+    const newFinalStatus: "pending" | "approved" | "declined" | "amendments_required" =
       decision.commercialDecision === "declined"
         ? "declined"
-        : allSatisfied
-          ? "approved"
-          : "pending";
+        : returned
+          ? "amendments_required"
+          : allSatisfied
+            ? "approved"
+            : "pending";
 
     let approvalCode = decision.approvalCode;
     let codeIssuedAt = decision.codeIssuedAt;
@@ -150,6 +195,7 @@ export async function decideRequirement(
         finalStatus: newFinalStatus,
         approvalCode,
         codeIssuedAt,
+        amendmentsRequestedAt: newFinalStatus === "amendments_required" ? now : null,
       })
       .where(eq(schema.decisions.id, decision.id));
 
@@ -170,8 +216,9 @@ export async function decideRequirement(
 
     // Tell the submitter (and the Account Manager of record) when a human
     // decision changes what they can do next: the brief is now approved with
-    // a code, or a sign-off was rejected and needs their attention.
-    if (codeJustIssued || input.decision === "reject") {
+    // a code, or it has come back to them for amendments.
+    const sentBack = input.decision !== "approve";
+    if (codeJustIssued || sentBack) {
       const [briefRow] = await tx
         .select({
           customerReference: schema.briefs.customerReference,
@@ -180,13 +227,17 @@ export async function decideRequirement(
         })
         .from(schema.briefs)
         .where(eq(schema.briefs.id, requirement.briefId));
+      const [decider] = await tx
+        .select({ displayName: schema.users.displayName })
+        .from(schema.users)
+        .where(eq(schema.users.id, input.decidedBy));
       if (briefRow) {
         const recipients = await listBriefOwnerRecipients(tx, briefRow);
         for (const recipientId of recipients) {
           await tx.insert(schema.notifications).values({
             recipientId,
             channel: "email",
-            template: codeJustIssued ? "brief_approved" : "requirement_rejected",
+            template: codeJustIssued ? "brief_approved" : "amendments_required",
             payload: codeJustIssued
               ? {
                   briefId: requirement.briefId,
@@ -197,6 +248,9 @@ export async function decideRequirement(
                   briefId: requirement.briefId,
                   customerReference: briefRow.customerReference,
                   requirementType: requirement.requirementType,
+                  roleKey: requirement.requiredRoleKey,
+                  action: input.decision,
+                  decidedByName: decider?.displayName ?? null,
                   comment: input.comment ?? "",
                 },
             deliveryStatus: "queued",
@@ -278,7 +332,7 @@ export interface RevokeRequirementResult {
   requirementId: string;
   briefId: string;
   decisionId: string;
-  finalStatus: "pending" | "declined";
+  finalStatus: "pending" | "declined" | "amendments_required";
   /** Always null — revoking strips any issued code unconditionally (§5). */
   approvalCode: null;
 }
@@ -341,10 +395,12 @@ export async function revokeRequirement(
     // requirement being pre-approved — revoking it can only ever move
     // finalStatus from approved back to pending (or leave it pending if
     // something else was already outstanding), never touch "declined".
-    const newFinalStatus: "pending" | "approved" | "declined" =
+    const newFinalStatus: "pending" | "declined" | "amendments_required" =
       decision.commercialDecision === "declined" || decision.vetoedAt
         ? "declined"
-        : "pending";
+        : decision.finalStatus === "amendments_required"
+          ? "amendments_required"
+          : "pending";
 
     // "the brief loses any issued Approval Code" (§5) — unconditionally,
     // even though in principle a NEW code could be regenerated later once
@@ -445,6 +501,9 @@ export async function listPendingRequirementsForRoles(
     .where(
       and(
         inArray(schema.approvalRequirements.state, ["pending", "revoked"]),
+        isNull(schema.approvalRequirements.supersededAt),
+        // Only briefs waiting for sign-offs: not declined on score, not sent back.
+        eq(schema.decisions.finalStatus, "pending"),
         inArray(schema.approvalRequirements.requiredRoleKey, roleKeys),
         // Escalated requirements belong to Admin, not to the role's holders.
         isNull(schema.approvalRequirements.escalatedAt),
@@ -484,6 +543,8 @@ export async function listEscalatedRequirements(db: PostgresJsDatabase<typeof sc
     .where(
       and(
         inArray(schema.approvalRequirements.state, ["pending", "revoked"]),
+        isNull(schema.approvalRequirements.supersededAt),
+        eq(schema.decisions.finalStatus, "pending"),
         isNotNull(schema.approvalRequirements.escalatedAt),
       ),
     );

@@ -110,14 +110,10 @@ describeIfDb("createBrief (integration)", () => {
     expect(requirementRows[0]!.state).toBe("pending");
   });
 
-  it("declined always wins outright, even when a requirement is also pending — proves Stage D's precedence order", async () => {
-    // Tier D (10) + Creation/Unknown creative (0) + zero value potential
-    // (zeroes every value-derived component) = score 10, which declines.
-    // Creation/Unknown on a non-A/T tier ALSO raises the creative_creation
-    // requirement (§5) — so this brief has both a decline-level score AND
-    // an outstanding requirement at the same time. Stage D must resolve
-    // this as "declined", not "pending", because the decline check is
-    // unconditional and checked first, regardless of what Stage B found.
+  it("an auto-declined brief raises no sign-offs and notifies no approver, but is still stored", async () => {
+    // Tier D (10) + Creation/Unknown creative (0) + zero value potential = score 10,
+    // which declines. Creation/Unknown would normally raise creative_creation, but a
+    // declined brief goes to nobody: it only sits on the dashboard.
     const result = await createBrief(
       db,
       baseInput({
@@ -132,9 +128,26 @@ describeIfDb("createBrief (integration)", () => {
 
     expect(result.score).toBe(10);
     expect(result.commercialDecision).toBe("declined");
-    expect(result.requirementCount).toBeGreaterThan(0); // the requirement genuinely exists...
-    expect(result.finalStatus).toBe("declined"); // ...but declined wins outright anyway
+    expect(result.requirementCount).toBe(0);
+    expect(result.finalStatus).toBe("declined");
     expect(result.approvalCode).toBeNull();
+
+    const reqs = await db
+      .select()
+      .from(schema.approvalRequirements)
+      .where(eq(schema.approvalRequirements.briefId, result.briefId));
+    expect(reqs).toHaveLength(0);
+    const mail = await db
+      .select()
+      .from(schema.notifications)
+      .where(eq(schema.notifications.template, "approval_requested"));
+    expect(mail.filter((n) => (n.payload as { briefId?: string }).briefId === result.briefId))
+      .toHaveLength(0);
+    const [stored] = await db
+      .select()
+      .from(schema.briefs)
+      .where(eq(schema.briefs.id, result.briefId));
+    expect(stored).toBeDefined();
   });
 
   it("rejects a deadline that is today or earlier with a ValidationError", async () => {

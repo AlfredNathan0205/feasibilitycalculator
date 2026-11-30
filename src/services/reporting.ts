@@ -234,6 +234,7 @@ export interface BriefsByAccountManagerRow {
   approved: number;
   pending: number;
   declined: number;
+  amendmentsRequired: number;
   /** Sign-offs still waiting on an approver across this person's briefs. */
   outstandingSignOffs: number;
   valuePotentialGbp: number;
@@ -250,9 +251,11 @@ export async function getBriefsByAccountManager(
       count(*) FILTER (WHERE d.final_status = 'approved')::int AS approved,
       count(*) FILTER (WHERE d.final_status = 'pending')::int AS pending,
       count(*) FILTER (WHERE d.final_status = 'declined')::int AS declined,
+      count(*) FILTER (WHERE d.final_status = 'amendments_required')::int AS "amendmentsRequired",
       coalesce(sum((
         SELECT count(*) FROM approval_requirements r
         WHERE r.brief_id = b.id AND r.state IN ('pending', 'revoked')
+          AND r.superseded_at IS NULL
           AND d.final_status = 'pending'
       )), 0)::int AS "outstandingSignOffs",
       coalesce(sum(b.value_potential_gbp), 0)::float8 AS "valuePotentialGbp"
@@ -263,6 +266,48 @@ export async function getBriefsByAccountManager(
     ORDER BY total DESC, u.display_name
   `);
   return rows as unknown as BriefsByAccountManagerRow[];
+}
+
+export interface AutoDeclinedRow {
+  customerReference: string;
+  accountManagerId: string;
+  accountManagerName: string;
+  count: number;
+  avgScore: number;
+  valuePotentialGbp: number;
+  lastSubmittedAt: string;
+}
+
+/**
+ * Briefs the score declined automatically. They go to no approver and send no
+ * notification, so this is where they are watched: by customer and Account
+ * Manager, to see what the triage is filtering out.
+ */
+export async function getAutoDeclinedByCustomer(
+  db: PostgresJsDatabase<typeof schema>,
+  filter?: ReportFilter,
+): Promise<AutoDeclinedRow[]> {
+  const rows = await db.execute(sql`
+    SELECT
+      b.customer_reference AS "customerReference",
+      u.id AS "accountManagerId",
+      u.display_name AS "accountManagerName",
+      count(*)::int AS count,
+      round(avg(d.computed_score)::numeric, 1)::float8 AS "avgScore",
+      coalesce(sum(b.value_potential_gbp), 0)::float8 AS "valuePotentialGbp",
+      max(b.submitted_at) AS "lastSubmittedAt"
+    FROM briefs b
+    JOIN decisions d ON d.brief_id = b.id
+    JOIN users u ON u.id = ${AM_OF_RECORD}
+    WHERE d.commercial_decision = 'declined' AND d.vetoed_at IS NULL ${amFilter(filter)}
+    GROUP BY b.customer_reference, u.id, u.display_name
+    ORDER BY count DESC, "lastSubmittedAt" DESC
+    LIMIT 100
+  `);
+  return (rows as unknown as AutoDeclinedRow[]).map((r) => ({
+    ...r,
+    lastSubmittedAt: new Date(r.lastSubmittedAt).toISOString(),
+  }));
 }
 
 export interface MonthlyActivityRow {
@@ -375,6 +420,7 @@ export interface DashboardSummary {
   shortDeadlineVolumeByMonth: ShortDeadlineVolumeRow[];
   monthlyActivity: MonthlyActivityRow[];
   briefsByAccountManager: BriefsByAccountManagerRow[];
+  autoDeclined: AutoDeclinedRow[];
   accountManagers: AccountManagerOption[];
   niche: NicheSummary;
 }
@@ -418,6 +464,7 @@ export async function getDashboardSummary(
       timed("monthlyActivity", getMonthlyActivity(db, filter)),
       timed("briefsByAccountManager", getBriefsByAccountManager(db)),
       timed("accountManagers", listAccountManagersWithBriefs(db)),
+      timed("autoDeclined", getAutoDeclinedByCustomer(db, filter)),
     ]);
     // After the parallel batch, so the dashboard never opens more concurrent queries than before.
     const niche = await timed("niche", getNicheSummary(db, filter));
@@ -440,6 +487,7 @@ export async function getDashboardSummary(
     monthlyActivity,
     briefsByAccountManager,
     accountManagers,
+    autoDeclined,
   ] = batch;
   return {
     volumeOutcomeMixByMonth,
@@ -452,6 +500,7 @@ export async function getDashboardSummary(
     monthlyActivity,
     briefsByAccountManager,
     accountManagers,
+    autoDeclined,
     niche,
   };
 }

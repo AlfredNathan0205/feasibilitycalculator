@@ -18,7 +18,7 @@ import { and, desc, eq, gte, isNull, lte, or } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../db/schema.js";
 import { listApprovalRecipients } from "./notifications/recipients.js";
-import { computeStageA, computeStageB } from "../engine/decision.js";
+import { computeOutcome, type DecisionInputs } from "../engine/decision.js";
 import type { RuleSetPayload } from "../engine/scoring.js";
 import { issueUniqueApprovalCode } from "./issue-approval-code.js";
 import { generateRevokeToken } from "../engine/revoke-token.js";
@@ -100,7 +100,7 @@ export class ValidationError extends Error {
  * the form with 'check this date'"; §8: rationale mandatory whenever its
  * trigger flag is set). The database CHECK constraints back these up
  * regardless — this just gives a nicer error before ever reaching them. */
-function validateInput(input: BriefSubmissionInput, now: Date): void {
+export function validateInput(input: BriefSubmissionInput, now: Date): void {
   const deadlineDay = input.deadline.toISOString().slice(0, 10);
   const today = now.toISOString().slice(0, 10);
   if (deadlineDay <= today) {
@@ -118,7 +118,7 @@ function validateInput(input: BriefSubmissionInput, now: Date): void {
   }
 }
 
-function daysBetween(from: Date, to: Date): number {
+export function daysBetween(from: Date, to: Date): number {
   const msPerDay = 24 * 60 * 60 * 1000;
   return Math.round(
     (Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate()) -
@@ -135,7 +135,7 @@ function daysBetween(from: Date, to: Date): number {
  * a role has zero or multiple current holders (e.g. mid-handover),
  * leaving this null rather than guessing which one to snapshot is the
  * safer default; the UI falls back to showing the role name alone. */
-async function listCurrentHolderIds(
+export async function listCurrentHolderIds(
   db: PostgresJsDatabase<typeof schema>,
   roleKey: string,
   asOf: Date,
@@ -160,7 +160,7 @@ async function listCurrentHolderIds(
 /** §5 Stage C: "the named manager who gave the go-ahead, selected from
  * the people currently holding the relevant role" — a real check, not
  * just trusting whatever user id the client sends. */
-async function userCurrentlyHoldsRole(
+export async function userCurrentlyHoldsRole(
   db: PostgresJsDatabase<typeof schema>,
   userId: string,
   roleKey: string,
@@ -184,7 +184,7 @@ async function userCurrentlyHoldsRole(
   return rows.length > 0;
 }
 
-async function getCurrentPublishedRuleSet(db: PostgresJsDatabase<typeof schema>) {
+export async function getCurrentPublishedRuleSet(db: PostgresJsDatabase<typeof schema>) {
   const [ruleSet] = await db
     .select()
     .from(schema.ruleSets)
@@ -197,14 +197,14 @@ async function getCurrentPublishedRuleSet(db: PostgresJsDatabase<typeof schema>)
   return ruleSet;
 }
 
-type DerivedNiche = Extract<NicheBriefDerivation, { ok: true }>;
+export type DerivedNiche = Extract<NicheBriefDerivation, { ok: true }>;
 
 /**
  * Looks up the brand's current approved assessment server-side and derives the
  * niche inputs (spec §6.3). Throws ValidationError for tampered or
  * inconsistent client input (§6.8 rule 3).
  */
-async function resolveNiche(
+export async function resolveNiche(
   db: PostgresJsDatabase<typeof schema>,
   input: BriefSubmissionInput,
   ruleSet: RuleSetPayload,
@@ -251,11 +251,80 @@ async function resolveNiche(
   return derived;
 }
 
+/**
+ * Adds one open sign-off to a decision: works out who holds the role, escalates
+ * to an Admin when every holder is the submitter (or the Account Manager of
+ * record), and records the escalation. Used at submission and again when an
+ * amended brief needs a sign-off asked afresh. Returns who should be emailed.
+ */
+export async function raisePendingRequirement(
+  tx: PostgresJsDatabase<typeof schema>,
+  args: {
+    briefId: string;
+    decisionId: string;
+    requirementType: (typeof schema.requirementTypeEnum.enumValues)[number];
+    role: string;
+    submittedBy: string;
+    onBehalfOf: string | null;
+    actorId: string;
+    round: number;
+    now: Date;
+  },
+): Promise<{ id: string; recipients: string[]; escalated: boolean }> {
+  const { now } = args;
+  const holderIds = await listCurrentHolderIds(tx, args.role, now);
+  const assignedHolderId = holderIds.length === 1 ? holderIds[0]! : null;
+  // Self-approval conflict: if everyone who holds the role is the submitter or
+  // the Account Manager of record, nobody can legitimately decide it, so it
+  // goes to an Admin instead and is recorded as such.
+  const escalate = shouldEscalateRequirement(holderIds, {
+    submittedBy: args.submittedBy,
+    onBehalfOf: args.onBehalfOf,
+  });
+  const [inserted] = await tx
+    .insert(schema.approvalRequirements)
+    .values({
+      briefId: args.briefId,
+      decisionId: args.decisionId,
+      requirementType: args.requirementType,
+      requiredRoleKey: args.role,
+      assignedHolderId,
+      state: "pending",
+      round: args.round,
+      escalatedAt: escalate ? now : null,
+      escalationReason: escalate
+        ? `Every current holder of ${args.role.replace(/_/g, " ")} is the submitter or the Account Manager of record, so this was escalated to an Admin.`
+        : null,
+    })
+    .returning({ id: schema.approvalRequirements.id });
+  if (!inserted) throw new Error("Failed to insert approval requirement");
+  const recipients = await listApprovalRecipients(tx, args.role, now, [
+    args.submittedBy,
+    args.onBehalfOf,
+  ]);
+  if (escalate) {
+    await tx.insert(schema.auditEvents).values({
+      actorId: args.actorId,
+      action: "requirement.escalated_to_admin",
+      entityType: "approval_requirement",
+      entityId: inserted.id,
+      before: null,
+      after: {
+        reason: "self_approval_conflict",
+        requirementType: args.requirementType,
+        requiredRoleKey: args.role,
+      },
+      requestCorrelationId: crypto.randomUUID(),
+    });
+  }
+  return { id: inserted.id, recipients, escalated: escalate };
+}
+
 export interface CreateBriefResult {
   briefId: string;
   decisionId: string;
   commercialDecision: "auto_approved" | "pending" | "declined";
-  finalStatus: "pending" | "approved" | "declined";
+  finalStatus: "pending" | "approved" | "declined" | "amendments_required";
   score: number;
   approvalCode: string | null;
   requirementCount: number;
@@ -277,7 +346,7 @@ export async function createBrief(
 
   const niche = await resolveNiche(db, input, ruleSet, now);
 
-  const decisionInputs = {
+  const decisionInputs: DecisionInputs = {
     customerTier: input.tier,
     valuePotentialGbp: input.valuePotentialGbp,
     newRework: input.newRework,
@@ -286,6 +355,7 @@ export async function createBrief(
     strategicPriority: input.strategicPriority,
     creativeApproach: input.creativeApproach,
     nicheFfPreApproved: niche.nicheFfPreApproved,
+    nicheBypass: niche.nicheBypass,
     nicheBand: niche.nicheBand,
     nicheRoute: niche.nicheRoute,
     marketingFlag: input.marketingFlag,
@@ -294,8 +364,8 @@ export async function createBrief(
     daysUntilDeadline,
   };
 
-  const stageA = computeStageA(decisionInputs, ruleSet);
-  const requirements = computeStageB(decisionInputs, ruleSet);
+  // A brief the score declines raises no sign-offs at all (computeOutcome).
+  const { stageA, requirements } = computeOutcome(decisionInputs, ruleSet);
 
   return db.transaction(async (tx) => {
     const [brief] = await tx
@@ -409,55 +479,21 @@ export async function createBrief(
         });
       } else {
         allRequirementsSatisfied = false;
-        const holderIds = await listCurrentHolderIds(tx, requirement.role, now);
-        const assignedHolderId = holderIds.length === 1 ? holderIds[0]! : null;
-        // Self-approval conflict: if everyone who holds the role is the
-        // submitter or the Account Manager of record, nobody can legitimately
-        // decide it, so it goes to an Admin instead and is recorded as such.
-        const escalate = shouldEscalateRequirement(holderIds, {
+        const raised = await raisePendingRequirement(tx, {
+          briefId: brief.id,
+          decisionId: decision.id,
+          requirementType: requirement.requirementType,
+          role: requirement.role,
           submittedBy: input.submittedBy,
           onBehalfOf: input.onBehalfOf ?? null,
+          actorId: input.submittedBy,
+          round: 0,
+          now,
         });
-        const [inserted] = await tx
-          .insert(schema.approvalRequirements)
-          .values({
-            briefId: brief.id,
-            decisionId: decision.id,
-            requirementType: requirement.requirementType,
-            requiredRoleKey: requirement.role,
-            assignedHolderId,
-            state: "pending",
-            escalatedAt: escalate ? now : null,
-            escalationReason: escalate
-              ? `Every current holder of ${requirement.role.replace(/_/g, " ")} is the submitter or the Account Manager of record, so this was escalated to an Admin.`
-              : null,
-          })
-          .returning({ id: schema.approvalRequirements.id });
-        if (stageA.commercialDecision !== "declined") {
-          const recipients = await listApprovalRecipients(tx, requirement.role, now, [
-            input.submittedBy,
-            input.onBehalfOf,
-          ]);
-          for (const userId of recipients) {
-            const types = approvalRequests.get(userId) ?? [];
-            types.push(requirement.requirementType);
-            approvalRequests.set(userId, types);
-          }
-        }
-        if (escalate && inserted) {
-          await tx.insert(schema.auditEvents).values({
-            actorId: input.submittedBy,
-            action: "requirement.escalated_to_admin",
-            entityType: "approval_requirement",
-            entityId: inserted.id,
-            before: null,
-            after: {
-              reason: "self_approval_conflict",
-              requirementType: requirement.requirementType,
-              requiredRoleKey: requirement.role,
-            },
-            requestCorrelationId: crypto.randomUUID(),
-          });
+        for (const userId of raised.recipients) {
+          const types = approvalRequests.get(userId) ?? [];
+          types.push(requirement.requirementType);
+          approvalRequests.set(userId, types);
         }
       }
     }

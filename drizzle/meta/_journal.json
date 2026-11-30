@@ -43,6 +43,13 @@
       "when": 1794397576472,
       "tag": "0005_niche_brand_assessment",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796070790241,
+      "tag": "0006_amendments",
+      "breakpoints": true
     }
   ]
 }

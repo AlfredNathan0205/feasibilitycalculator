@@ -201,9 +201,10 @@ export function renderNotificationEmail(
           ? payload.deadline
           : null;
       const url = `${base}/approvals`;
-      const subject = `Sign-off needed — ${customerReference}`;
+      const resubmitted = payload.resubmitted === true;
+      const subject = `${resubmitted ? "Sign-off needed again" : "Sign-off needed"} — ${customerReference}`;
       const text = [
-        `Brief ${customerReference} needs your sign-off:`,
+        `Brief ${customerReference} ${resubmitted ? "was amended and needs your sign-off again" : "needs your sign-off"}:`,
         ...types.map((t) => `  - ${t}`),
         deadline ? `Customer deadline: ${deadline}` : null,
         ``,
@@ -212,7 +213,9 @@ export function renderNotificationEmail(
         .filter((line): line is string => line !== null)
         .join("\n");
       const html = `
-        <p>Brief <strong>${escapeHtml(customerReference)}</strong> needs your sign-off:</p>
+        <p>Brief <strong>${escapeHtml(customerReference)}</strong> ${
+          resubmitted ? "was amended and needs your sign-off again" : "needs your sign-off"
+        }:</p>
         <ul>${types.map((t) => `<li>${escapeHtml(t)}</li>`).join("")}</ul>
         ${deadline ? `<p>Customer deadline: <strong>${escapeHtml(deadline)}</strong></p>` : ""}
         <p><a href="${escapeHtml(url)}">Open your approvals</a></p>
@@ -240,6 +243,39 @@ export function renderNotificationEmail(
         needs and is approved.</p>
         ${code ? `<p>Approval Code: <strong>${escapeHtml(code)}</strong></p>` : ""}
         <p><a href="${escapeHtml(url)}">View the brief</a></p>
+      `.trim();
+      return { subject, html, text };
+    }
+
+    case "amendments_required": {
+      const customerReference =
+        typeof payload.customerReference === "string" ? payload.customerReference : "—";
+      const requirementType = requirementLabel(payload.requirementType);
+      const comment = typeof payload.comment === "string" ? payload.comment : "";
+      const by = typeof payload.decidedByName === "string" ? payload.decidedByName : "A manager";
+      const rejected = payload.action === "reject";
+      const briefId = typeof payload.briefId === "string" ? payload.briefId : "";
+      const url = `${base}/briefs/${encodeURIComponent(briefId)}`;
+      const subject = `Amendments required — ${customerReference}`;
+      const verb = rejected ? "rejected the" : "asked for amendments to the";
+      const text = [
+        `${by} ${verb} ${requirementType} sign-off on brief ${customerReference}, so it has come back to you.`,
+        comment ? `Comment: "${comment}"` : null,
+        `Change what was asked for and resubmit the same brief. You do not need to raise a new request.`,
+        ``,
+        `Amend the brief: ${url}`,
+      ]
+        .filter((line): line is string => line !== null)
+        .join("\n");
+      const html = `
+        <p><strong>${escapeHtml(by)}</strong> ${verb} <strong>${escapeHtml(
+          requirementType,
+        )}</strong> sign-off on brief <strong>${escapeHtml(
+          customerReference,
+        )}</strong>, so it has come back to you.</p>
+        ${comment ? `<p>Comment: &ldquo;${escapeHtml(comment)}&rdquo;</p>` : ""}
+        <p>Change what was asked for and resubmit the same brief. You do not need to raise a new request.</p>
+        <p><a href="${escapeHtml(url)}">Amend the brief</a></p>
       `.trim();
       return { subject, html, text };
     }

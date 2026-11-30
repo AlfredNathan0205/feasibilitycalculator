@@ -661,6 +661,10 @@ button {
   border-color: var(--cpl-red);
   color: var(--cpl-red);
 }
+.status-amendments_required {
+  background: #f1edfa;
+  color: #3d2a73;
+}
 .status-pending {
   background: var(--cpl-pending-bg);
   border-color: var(--cpl-pending-border);

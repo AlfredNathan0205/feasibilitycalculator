@@ -50,6 +50,7 @@ function scopeCondition(scope: BriefScope): SQL | undefined {
     exists(
       sql`(select 1 from ${schema.approvalRequirements} r
            where r.brief_id = ${schema.briefs.id}
+           and r.superseded_at is null
            and r.required_role_key in (${sql.join(
              scope.approvalRoles.map((r) => sql`${r}`),
              sql`, `,
@@ -61,7 +62,7 @@ function scopeCondition(scope: BriefScope): SQL | undefined {
 export interface BriefListFilters {
   /** Free text, matched against customer reference and PV reference. */
   q?: string;
-  status?: "pending" | "approved" | "declined";
+  status?: "pending" | "approved" | "declined" | "amendments_required";
   tier?: string;
   /** Briefs where this person is the Account Manager of record: they
    * submitted it, or a Sales Coordinator submitted it on their behalf. */
@@ -82,9 +83,11 @@ export interface BriefListRow {
   onBehalfOfName: string | null;
   computedScore: string;
   commercialDecision: "auto_approved" | "pending" | "declined";
-  finalStatus: "pending" | "approved" | "declined";
+  finalStatus: "pending" | "approved" | "declined" | "amendments_required";
   approvalCode: string | null;
   outstandingRequirements: number;
+  /** Sign-offs that came back with comments and are waiting for the submitter. */
+  returnedRequirements: number;
 }
 
 export interface BriefListResult {
@@ -160,7 +163,14 @@ export async function listBriefs(
       outstandingRequirements: sql<number>`(
         select count(*)::int from ${schema.approvalRequirements} r
         where r.brief_id = ${schema.briefs.id}
+        and r.superseded_at is null
+        and ${schema.decisions.finalStatus} = 'pending'
         and r.state in ('pending', 'revoked'))`,
+      returnedRequirements: sql<number>`(
+        select count(*)::int from ${schema.approvalRequirements} r
+        where r.brief_id = ${schema.briefs.id}
+        and r.superseded_at is null
+        and r.state in ('rejected', 'amendments_requested'))`,
     })
     .from(schema.briefs)
     .innerJoin(schema.decisions, eq(schema.decisions.briefId, schema.briefs.id))
@@ -191,6 +201,20 @@ export interface BriefDetail {
     comment: string | null;
     preApprovalNominatedManagerName: string | null;
     preApprovalSubmitterComment: string | null;
+    /** Resubmission round this sign-off belongs to (0 = original submission). */
+    round: number;
+    /** Set when a later round replaced or withdrew this sign-off; it is kept for the record. */
+    supersededAt: Date | null;
+    supersededReason: string | null;
+  }[];
+  /** Earlier versions of the brief, newest first (empty if never amended). */
+  revisions: {
+    revision: number;
+    amendedByName: string | null;
+    createdAt: Date;
+    inputs: Record<string, unknown>;
+    decisionSnapshot: Record<string, unknown>;
+    returnedBecause: unknown;
   }[];
   /** Only populated for Admin/Auditor — the audit trail is not shown to
    * ordinary submitters or approvers. */
@@ -235,6 +259,12 @@ export async function getBriefDetail(
     .from(schema.approvalRequirements)
     .where(eq(schema.approvalRequirements.briefId, briefId))
     .orderBy(schema.approvalRequirements.createdAt);
+  const revisionRows = await db
+    .select()
+    .from(schema.briefRevisions)
+    .where(eq(schema.briefRevisions.briefId, briefId))
+    .orderBy(desc(schema.briefRevisions.revision));
+  for (const rv of revisionRows) userIds.push(rv.amendedBy);
   for (const r of requirementRows) {
     if (r.decidedBy) userIds.push(r.decidedBy);
     if (r.preApprovalNominatedManagerId) userIds.push(r.preApprovalNominatedManagerId);
@@ -289,6 +319,17 @@ export async function getBriefDetail(
       comment: r.comment,
       preApprovalNominatedManagerName: nameOf(r.preApprovalNominatedManagerId),
       preApprovalSubmitterComment: r.preApprovalSubmitterComment,
+      round: r.round,
+      supersededAt: r.supersededAt,
+      supersededReason: r.supersededReason,
+    })),
+    revisions: revisionRows.map((rv) => ({
+      revision: rv.revision,
+      amendedByName: nameOf(rv.amendedBy),
+      createdAt: rv.createdAt,
+      inputs: rv.inputs as Record<string, unknown>,
+      decisionSnapshot: rv.decisionSnapshot as Record<string, unknown>,
+      returnedBecause: rv.returnedBecause,
     })),
     auditEvents,
   };

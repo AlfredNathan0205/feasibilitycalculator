@@ -22,7 +22,7 @@
  * sign-offs raised before it, so test data from before go-live is ignored. Idempotent: state lives in the notifications
  * table, so running it every few minutes (the dispatch cron) is safe.
  */
-import { and, desc, eq, gte, lte } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, lte } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../db/schema.js";
 import { listApprovalRecipients } from "./notifications/recipients.js";
@@ -161,6 +161,7 @@ export async function enqueueApprovalReminders(
     .where(
       and(
         eq(schema.approvalRequirements.state, "pending"),
+        isNull(schema.approvalRequirements.supersededAt),
         eq(schema.decisions.finalStatus, "pending"),
         lte(schema.approvalRequirements.createdAt, staleBefore),
         config.since

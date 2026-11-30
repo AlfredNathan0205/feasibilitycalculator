@@ -31,9 +31,13 @@ export async function POST(
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  if (body.decision !== "approve" && body.decision !== "reject") {
+  if (
+    body.decision !== "approve" &&
+    body.decision !== "reject" &&
+    body.decision !== "request_amendments"
+  ) {
     return NextResponse.json(
-      { error: 'decision must be "approve" or "reject"' },
+      { error: 'decision must be "approve", "reject" or "request_amendments"' },
       { status: 400 },
     );
   }

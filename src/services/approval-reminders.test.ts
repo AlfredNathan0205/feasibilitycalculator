@@ -106,7 +106,8 @@ describeIfDb("approval reminders (integration, each test rolls back)", () => {
   }
 
   const tag = () => Math.random().toString(36).slice(2, 9);
-  const today = () => new Date().toISOString().slice(0, 10);
+  // Role holders must already be in post at the fixed NOW below, whatever the real date is.
+  const today = () => "2026-01-01";
   const NOW = new Date("2026-11-12T10:00:00Z"); // a Thursday morning
   const cfg = { remindAfterHours: 48, repeatEveryHours: 48, escalateAfterHours: 120 };
 
@@ -135,7 +136,7 @@ describeIfDb("approval reminders (integration, each test rolls back)", () => {
     const result = await createBrief(tx, {
       customerReference: `REMIND-${tag()}`,
       tier: "A/T",
-      valuePotentialGbp: 200_000,
+      valuePotentialGbp: 1_000_000,
       newRework: "New",
       briefType: "Exclusive",
       customerApproval: "Direct",
@@ -189,6 +190,12 @@ describeIfDb("approval reminders (integration, each test rolls back)", () => {
       };
       expect(payload.total).toBe(1);
       expect(payload.items[0]!.waitingDays).toBe(2);
+
+      // The rows are stamped with the real clock; the test runs on a fixed NOW.
+      await tx
+        .update(schema.notifications)
+        .set({ createdAt: NOW })
+        .where(eq(schema.notifications.recipientId, ppd.id));
 
       // Running again straight away (the cron runs every 5 minutes) sends nothing.
       const again = await enqueueApprovalReminders(

@@ -59,7 +59,7 @@ The sign-offs and who holds them (CPL's current setup):
 
 | Sign-off                                      | Raised when                                                                     | Approved by                                  |
 | --------------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------- |
-| Short deadline                                | The deadline is 14 days or fewer away (the short-deadline window)               | Development Director (Jo Lambert)            |
+| Short deadline                                | The deadline is 21 days (3 weeks) or fewer away (the short-deadline window)               | Development Director (Jo Lambert)            |
 | Creative approach (creation / starting point) | Creation/Unknown for tiers other than A and T; Starting Point for tiers C and D | Development Director (Jo Lambert)            |
 | Marketing resource                            | The brief needs marketing resource                                              | Divisional Head, Marketing (Selena Wagstaff) |
 | PPD resource                                  | The brief needs PPD resource                                                    | PPD Manager (Jo Lambert)                     |

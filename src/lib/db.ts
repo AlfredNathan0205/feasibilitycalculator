@@ -94,7 +94,31 @@ function createClient(databaseUrl: string): Sql {
     max_lifetime: 120,
     connect_timeout: 10,
   } as postgres.Options<Record<string, postgres.PostgresType>>;
-  return postgres(resolveDatabaseUrl(databaseUrl), options);
+  const client = postgres(resolveDatabaseUrl(databaseUrl), options);
+  applyDrizzleTypeHandling(client);
+  return client;
+}
+
+/**
+ * drizzle patches the client it is given so that dates and JSON pass through
+ * as text (drizzle does its own JSON.stringify / parse). We replace the pool
+ * after idle gaps and stalls, and those replacement pools never saw drizzle,
+ * so jsonb values written through them were JSON-encoded twice and stored as
+ * a JSON string instead of an object. Apply the same patch to every pool.
+ */
+export function applyDrizzleTypeHandling(client: Sql): void {
+  const opts = (
+    client as unknown as {
+      options: { parsers: Record<string, unknown>; serializers: Record<string, unknown> };
+    }
+  ).options;
+  const passThrough = (val: unknown) => val;
+  for (const type of ["1184", "1082", "1083", "1114", "1182", "1185", "1115", "1231"]) {
+    opts.parsers[type] = passThrough;
+    opts.serializers[type] = passThrough;
+  }
+  opts.serializers["114"] = passThrough;
+  opts.serializers["3802"] = passThrough;
 }
 
 /**

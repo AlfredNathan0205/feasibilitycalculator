@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeStageA, computeStageB, type DecisionInputs } from "./decision.js";
+import { computeOutcome, computeStageA, computeStageB, type DecisionInputs } from "./decision.js";
 import type { RuleSetPayload } from "./scoring.js";
 import { withTierT } from "./tiers.js";
 import rulesetV1 from "../db/seed/ruleset-v1.generated.json" with { type: "json" };
@@ -116,7 +116,7 @@ describe("computeStageB — required approvals (§5), independent of Stage A", (
   it("raises short_deadline whenever the deadline is within the configured window, even on an auto-approved brief", () => {
     const inputs = baseInputs({
       newRework: "Rework (Of Selling)", // auto-approved commercially
-      daysUntilDeadline: 7, // within 14-day window
+      daysUntilDeadline: 7, // within 21-day window
     });
     const stageA = computeStageA(inputs, ruleSet);
     const requirements = computeStageB(inputs, ruleSet);
@@ -125,7 +125,7 @@ describe("computeStageB — required approvals (§5), independent of Stage A", (
   });
 
   it("does not raise short_deadline outside the window", () => {
-    const requirements = computeStageB(baseInputs({ daysUntilDeadline: 15 }), ruleSet);
+    const requirements = computeStageB(baseInputs({ daysUntilDeadline: 22 }), ruleSet);
     expect(requirements.some((r) => r.requirementType === "short_deadline")).toBe(false);
   });
 
@@ -240,5 +240,52 @@ describe("computeStageB — required approvals (§5), independent of Stage A", (
     expect(
       requirements.some((r) => r.requirementType === "strategic_priority_deferral"),
     ).toBe(false);
+  });
+});
+
+describe("computeOutcome — declined and niche-bypass briefs raise nothing", () => {
+  it("a decline raises no sign-offs, even when the flags would normally raise them", () => {
+    const out = computeOutcome(
+      baseInputs({
+        customerTier: "D",
+        valuePotentialGbp: 0,
+        newRework: "Rework (Non-Selling)",
+        briefType: "ProActive",
+        customerApproval: "Deferred/Unknown",
+        creativeApproach: "Creation/Unknown",
+        marketingFlag: true,
+        gcmsFlag: true,
+      }),
+      ruleSet,
+    );
+    expect(out.stageA.commercialDecision).toBe("declined");
+    expect(out.requirements).toEqual([]);
+  });
+
+  it("a brand approved under the Niche Brand Protocol skips scoring and every sign-off", () => {
+    const out = computeOutcome(
+      baseInputs({
+        customerTier: "D",
+        valuePotentialGbp: 0,
+        marketingFlag: true,
+        ppdFlag: true,
+        gcmsFlag: true,
+        daysUntilDeadline: 3,
+        nicheBypass: true,
+      }),
+      ruleSet,
+    );
+    expect(out.stageA.commercialDecision).toBe("auto_approved");
+    expect(out.stageA.score).toBe(0);
+    expect(out.requirements).toEqual([]);
+  });
+
+  it("the short-deadline window is three weeks", () => {
+    const at = (days: number) =>
+      computeOutcome(baseInputs({ daysUntilDeadline: days }), ruleSet).requirements.some(
+        (r) => r.requirementType === "short_deadline",
+      );
+    expect(at(21)).toBe(true);
+    expect(at(22)).toBe(false);
   });
 });

@@ -28,11 +28,7 @@ async function makeBrand(band: NicheBand, label: string) {
 }
 
 /** Fills the brief form with a Creation/Unknown-free, comfortably-scored brief for a niche brand. */
-async function fillNicheBrief(
-  page: Page,
-  brandName: string,
-  route?: { value: string; why: string },
-) {
+async function fillNicheBrief(page: Page, brandName: string) {
   const ref = `E2E-NICHE-${Date.now()}`;
   await page.goto("/briefs/new");
   await page.waitForLoadState("networkidle");
@@ -49,10 +45,6 @@ async function fillNicheBrief(
     .getByLabel("Yes", { exact: true })
     .check();
   await page.locator("#nicheBrandText").fill(brandName);
-  if (route) {
-    await page.locator("#nicheRoute").selectOption(route.value);
-    await page.locator("#nicheRouteRationale").fill(route.why);
-  }
   await page.getByRole("button", { name: "Next: Approvals" }).click();
   await page.getByRole("button", { name: "Next: Review & submit" }).click();
   await page.getByRole("button", { name: "Submit brief" }).click();
@@ -69,62 +61,28 @@ test("Strategic Partner brand: brief is pre-approved with no extra sign-off", as
   await expect(page.getByText(/not yet fully clear/i)).toHaveCount(0);
 });
 
-test("Growth Partner brand: needs the Commercial Director, who then clears it", async ({
-  page,
-}) => {
-  const { name } = await makeBrand("growth_partner", "Tier2");
-  await signInAs(page, "am@cpl.example");
-  const ref = await fillNicheBrief(page, name);
-  await expect(page.getByText(/not yet fully clear/i)).toBeVisible();
+for (const [band, label] of [
+  ["growth_partner", "Tier2"],
+  ["development_opportunity", "Dev"],
+  ["charge_or_decline", "Charge"],
+] as const) {
+  test(`${band} brand: already approved under the protocol, so scoring and sign-offs are skipped`, async ({
+    page,
+  }) => {
+    const { name } = await makeBrand(band, label);
+    await signInAs(page, "am@cpl.example");
+    const ref = await fillNicheBrief(page, name);
+    await expect(page.getByText(/approval code/i).first()).toBeVisible();
+    await expect(page.getByText(/not yet fully clear/i)).toHaveCount(0);
 
-  await signInAs(page, "cd@cpl.example");
-  await page.goto("/approvals");
-  const row = page.locator(".card", { hasText: ref });
-  await expect(row).toBeVisible();
-  await row.getByRole("button", { name: "Approve" }).click();
-  await expect(page.locator(".card", { hasText: ref })).toHaveCount(0);
-});
-
-test("Development Opportunity: the route is required and goes to the Development Director", async ({
-  page,
-}) => {
-  const { name } = await makeBrand("development_opportunity", "Dev");
-  await signInAs(page, "am@cpl.example");
-  const ref = await fillNicheBrief(page, name, {
-    value: "junior_perfumer_development",
-    why: "Good brief for a junior perfumer to learn on",
+    // Nothing is waiting for the Commercial Director or the Development Director.
+    for (const who of ["cd@cpl.example", "dd@cpl.example"]) {
+      await signInAs(page, who);
+      await page.goto("/approvals");
+      await expect(page.locator(".card", { hasText: ref })).toHaveCount(0);
+    }
   });
-  await expect(page.getByText(/not yet fully clear/i)).toBeVisible();
-
-  await signInAs(page, "dd@cpl.example");
-  await page.goto("/approvals");
-  await expect(page.locator(".card", { hasText: ref })).toBeVisible();
-});
-
-test("Charge or Decline brand: the charging model goes to the Commercial Director", async ({
-  page,
-}) => {
-  const { name } = await makeBrand("charge_or_decline", "Charge");
-  await signInAs(page, "am@cpl.example");
-  const ref = await fillNicheBrief(page, name, {
-    value: "charging_model",
-    why: "Brand will pay for development work",
-  });
-  await expect(page.getByText(/not yet fully clear/i)).toBeVisible();
-  await signInAs(page, "cd@cpl.example");
-  await page.goto("/approvals");
-  await expect(page.locator(".card", { hasText: ref })).toBeVisible();
-});
-
-test("Charge or Decline brand: choosing Decline declines the brief", async ({ page }) => {
-  const { name } = await makeBrand("charge_or_decline", "Decline");
-  await signInAs(page, "am@cpl.example");
-  await fillNicheBrief(page, name, {
-    value: "decline",
-    why: "We do not take this brand on",
-  });
-  await expect(page.getByText(/declined/i).first()).toBeVisible();
-});
+}
 
 test("A brand with no current assessment warns and is scored as a standard brief", async ({
   page,

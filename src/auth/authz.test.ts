@@ -352,7 +352,7 @@ describe("niche assessment permissions (spec §8)", () => {
     accessRoles,
     approvalAuthorityRoles,
   });
-  const reviewer = s(["approver"], ["commercial_director"], "rev");
+  const reviewer = s(["approver"], ["general_manager"], "rev");
 
   it("view: AM, SC, reviewer approver, Auditor, Admin only", () => {
     for (const role of ["account_manager", "sales_coordinator", "auditor", "admin"]) {
@@ -380,10 +380,10 @@ describe("niche assessment permissions (spec §8)", () => {
     const a = { assessorId: "am", escalated: false };
     expect(canReviewNicheAssessment(reviewer, a)).toBe(true);
     expect(canReviewNicheAssessment(s(["approver"], ["ppd_manager"]), a)).toBe(false);
-    expect(canReviewNicheAssessment(s([], ["commercial_director"]), a)).toBe(false);
+    expect(canReviewNicheAssessment(s([], ["general_manager"]), a)).toBe(false);
     expect(canReviewNicheAssessment(s(["admin"]), a)).toBe(false);
     expect(
-      canReviewNicheAssessment(s(["approver"], ["commercial_director"], "am"), a),
+      canReviewNicheAssessment(s(["approver"], ["general_manager"], "am"), a),
     ).toBe(false);
     expect(canReviewNicheAssessment(s(["auditor"]), a)).toBe(false);
     expect(() => requireCanReviewNicheAssessment(s(["auditor"]), a)).toThrow(

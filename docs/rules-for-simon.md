@@ -58,7 +58,7 @@ each other:
 
 | Trigger                    | Condition                                                    | Who signs off                |
 | -------------------------- | ------------------------------------------------------------ | ---------------------------- |
-| Short deadline             | Deadline is within 14 days of submission                     | Development Director*        |
+| Short deadline             | Deadline is within 21 days of submission                     | Development Director*        |
 | Creative — creation        | Creative approach is Creation/Unknown, and tier isn't A or T | Development Director*        |
 | Creative — starting point  | Creative approach is Starting Point, and tier is C or D      | Development Director*        |
 | Marketing resource         | Marketing flagged                                            | Divisional Head of Marketing |
