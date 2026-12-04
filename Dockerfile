@@ -23,7 +23,7 @@ RUN npm run build
 FROM build AS tools
 ENV NODE_ENV=production
 # migrate:   node scripts/migrate.mjs
-# seed:      npm run seed:apply && npm run seed:people
+# seed:      npm run seed:apply && npm run seed:people && npm run seed:niche
 CMD ["node", "scripts/migrate.mjs"]
 
 FROM node:22-bookworm-slim AS runtime

@@ -1,7 +1,7 @@
 # Deployment guide — CPL Project Feasibility Calculator on Azure
 
 **Audience:** CPL IT / cloud engineers.
-**Version:** 1.0 (November 2026).
+**Version:** 1.1 (4 December 2026). Supersedes 1.0: adds the email set-up guide and check script, the customer list (migration 0007), and the niche and amendments set-up steps.
 **What this is:** the steps to install the Project Feasibility Calculator in CPL's own
 Azure tenant, using the files in this kit. A first-time deployment takes roughly half a
 day, most of it waiting on app-registration approvals and DNS.
@@ -10,11 +10,13 @@ day, most of it waiting on app-registration approvals and DNS.
 >
 > | Part                                                | Status                                                                                                                                                                     |
 > | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-> | Application code, database migrations, seed scripts | Fully tested (203 automated tests; 6 browser tests; fresh-database install rehearsed).                                                                                     |
+> | Application code, database migrations, seed scripts | Fully tested (346 automated tests; browser tests for the main journeys; fresh-database install rehearsed). Customer list added in v1.1.                                                                                     |
 > | Production build and the container's runtime layout | Built and served successfully. **The Dockerfile itself has not been built** (no Docker engine was available to the builder). Expect to run it once and fix anything small. |
 > | Bicep templates (`infra/main.bicep`)                | Compile and lint cleanly. **Never deployed** to a live subscription. Review names, SKUs and policies with your cloud team before running.                                  |
 > | Sign-in with Microsoft Entra ID                     | Coded to Auth.js's documented behaviour; **never exercised against a real tenant.**                                                                                        |
 > | Sending email through Microsoft Graph               | Unit-tested against Microsoft's documented request shapes; **never sent for real.** The "Test email" step below is the first real check.                                   |
+>
+> **Email:** start with `docs/mail-setup-guide.md`. It can be done and proven (with `scripts/test-graph-mail.mjs`) **before** the application is installed.
 >
 > Section 11 lists what to verify at go-live. Please treat any failure there as expected
 > first-run friction, not a sign the application is broken, and tell the builder.
@@ -62,9 +64,11 @@ feasibility-handover/
   infra/main.bicep            # Azure resources
   infra/main.bicepparam       # parameter file to fill in
   scripts/migrate.mjs         # applies database migrations
-  drizzle/                    # the SQL migrations (0000 – 0004)
+  drizzle/                    # the SQL migrations (0000 – 0007)
   src/                        # application source (includes seed data)
   docs/deployment-guide.md    # this document
+  docs/mail-setup-guide.md    # email set-up for CPL IT (start here for mail)
+  scripts/test-graph-mail.mjs # stand-alone mail check (needs only Node 22)
   docs/user-guide/            # user guides for every role
   docs/runbook.md, architecture.md, backlog.md, rules-for-simon.md
 ```
@@ -121,6 +125,10 @@ Keep these in your password manager; they are also stored in Key Vault by the te
 
 The app sends notification emails (approval requests, "your brief is approved", veto and
 revoke notices) as a single shared mailbox.
+
+> **The detailed, tested-order version of this step is `docs/mail-setup-guide.md`**, including
+> a request you can paste into a ticket, a check script to run before the app exists, and the
+> phased switch-on for testers. The summary below is kept for completeness.
 
 1. Create a **shared mailbox**, e.g. `feasibility@cplaromas.com`.
 2. Create a second **app registration**, `CPL Feasibility Mail`. Single tenant, no
@@ -217,15 +225,17 @@ run_job () {   # $1 = name, $2... = command
 run_job feas-migrate  node scripts/migrate.mjs
 run_job feas-seed     npm run seed:apply
 run_job feas-people   npm run seed:people
+run_job feas-niche    npm run seed:niche
 ```
 
 What each does:
 
 | Job                        | Effect                                                                         | Safe to re-run?            |
 | -------------------------- | ------------------------------------------------------------------------------ | -------------------------- |
-| `node scripts/migrate.mjs` | Creates/updates all tables (migrations 0000–0003).                             | Yes.                       |
+| `node scripts/migrate.mjs` | Creates/updates all tables (migrations 0000–0007), and loads the customer list used by the brief form's customer lookup (0007). | Yes.                       |
 | `npm run seed:apply`       | Loads the roles and the scoring rule set **v1** (generated from the workbook). | Yes (skips if present).    |
 | `npm run seed:people`      | Creates CPL's named people and their roles from `src/db/seed/people.ts`.       | Yes (never removes roles). |
+| `npm run seed:niche`       | Loads the Niche Brand Protocol assessment framework v1.                        | Yes (skips if present).    |
 
 Expected harmless output: Postgres `NOTICE` lines ("schema drizzle already exists",
 "identifier will be truncated").
@@ -259,13 +269,31 @@ curl "https://<your-url>/api/health?db=1"   # {"status":"ok","database":"up"}
    Then in the app: **Rule sets → the new draft → Run replay → Publish**. (With a new
    database there is no history, so the replay shows no changes.) The Tier T weight
    is assumed to be 100 (copied from Tier A); **confirm with CPL before publishing.**
-4. **Add the people who submit briefs.** The seeded list contains only Admins and
+4. **Apply the November 2026 rule amendments (new database only).** The test site already carries
+   these; a fresh database starts from the original rule set v1 and framework v1. After an Admin has
+   signed in once, create the two drafts, then an Admin opens each in the app, runs the replay and
+   publishes it:
+   ```bash
+   run_job feas-amend  npx tsx src/db/seed/prepare-amendments-drafts.ts alfred.muthunathan@cplaromas.com
+   ```
+   Publish one draft at a time: each draft is built from the rule set that is published when it is created, so
+   if you also split Tier T (item 3) publish that first, then create this draft.
+   This prepares (a) a rule set with the short-deadline window at **21 days** (instead of 14) and (b) a niche
+   framework with the **General Manager** as reviewer. Other changes made on the test site since v1
+   (Admin edits to weights, thresholds, and so on) are **not** copied across by this step; the Admins must
+   re-enter them, or see section 14 for a data copy that has not been rehearsed.
+5. **Customer list.** The brief form's customer lookup reads the `customers` table, loaded by migration
+   0007 (205 customers; 108 with a tier). To change it later, update the table with SQL, for example
+   `UPDATE customers SET tier='B' WHERE lower(name)=lower('Some Customer');` or
+   `INSERT INTO customers (name, tier) VALUES ('New Customer', 'C');`. Tier values must match the published
+   rule set's tiers; customers whose tier does not match are shown, and the submitter chooses the tier.
+6. **Add the people who submit briefs.** The seeded list contains only Admins and
    approvers. Admins and approvers **cannot submit briefs**; only the _Account Manager_
    and _Sales Coordinator_ roles can. In _People and roles_ add each sales colleague by work
    email and give them _Account Manager_ (or _Sales Coordinator_; the form does not yet
    offer "submit on behalf of", so the two roles currently behave the same in the screens). CPL has not yet supplied this list. For the go-live test,
    an Admin can temporarily give themselves _Account Manager_.
-5. **Test email.** The app sends these emails: _Sign-off needed_ (to the holders of each approval role when a
+7. **Test email.** First complete `docs/mail-setup-guide.md` steps 1 to 5. The app sends these emails: _Sign-off needed_ (to the holders of each approval role when a
    brief is submitted), _Brief approved_ and _Sign-off rejected_ (to the submitter), _Pre-approval declared_ and
    _revoked_, and _Brief vetoed_ and _Veto reversed_. To test the mail path before go-live, set
    `EMAIL_ALLOWED_RECIPIENTS` (section 12) to your own address so nobody else is emailed, then as an Account
@@ -273,7 +301,7 @@ curl "https://<your-url>/api/health?db=1"   # {"status":"ok","database":"up"}
    as `TEST-GOLIVE`. Within about 5 minutes the Development Director's _"Sign-off needed — TEST-GOLIVE"_
    should be sent (or, with the allowlist, recorded as `suppressed` for anyone but you). **Remove
    `EMAIL_ALLOWED_RECIPIENTS` at go-live**; while it is set, mail to everyone else is silently held back.
-6. Ask one approver and one Account Manager to sign in and walk the user guide.
+8. Ask one approver and one Account Manager to sign in and walk the user guide.
 
 ## 11. Go-live checklist
 
@@ -379,13 +407,14 @@ _People and roles_. This path has not been rehearsed; restore into a scratch ser
 2. **No line-manager data.** If an approver submits a brief they would be asked to approve, the
    requirement is escalated to an Admin (see the Admin guide).
 3. **Notifications:** a failed email stays failed until someone re-queues it (see Troubleshooting);
-   there is no automatic retry/back-off or status screen yet (on the backlog).
-4. **No reminders.** Approvers are emailed once when a sign-off is raised. Nothing chases a sign-off that sits
-   unactioned (on the backlog), and a person who becomes the holder of a role later is not emailed about sign-offs
-   already open.
+   there is no automatic retry/back-off or status screen yet (on the backlog). The Graph sender has never been
+   run against a real tenant before CPL's first test.
+4. **Reminders are off by default.** Approvers are emailed when a sign-off is raised. Reminder emails for stale
+   sign-offs exist but are switched on only with `APPROVAL_REMINDERS_ENABLED=true` (section 12). A person who
+   becomes the holder of a role later is not emailed about sign-offs already open.
 5. **Tier T weight** (assumed 100) and **Pauline Holmes's scope** (veto only; no other approval
    role) are CPL decisions still open.
-6. **Not built:** automatic reminders for stale approvals; a role-assignment approval workflow;
+6. **Not built:** a role-assignment approval workflow; an admin screen for the customer list;
    an export of the audit trail (the data is in the database).
 
 ## 17. Contacts
