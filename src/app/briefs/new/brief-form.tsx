@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { resolveListedTier } from "../../../lib/customer-tier.js";
 import { computeOutcome } from "../../../engine/decision.js";
 import type { RuleSetPayload } from "../../../engine/scoring.js";
 import {
@@ -192,6 +193,7 @@ export function BriefForm({ amend }: { amend?: AmendMode } = {}) {
   // advancing past the step it's actually rendered on.
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const formRef = useRef<HTMLFormElement>(null);
+  const [pickedTier, setPickedTier] = useState<string | null>(null);
   const tiers = ruleSet ? Object.keys(ruleSet.tierWeights) : FALLBACK_TIERS;
 
   useEffect(() => {
@@ -494,12 +496,21 @@ export function BriefForm({ amend }: { amend?: AmendMode } = {}) {
               <div className="field-row">
                 <div>
                   <label htmlFor="customerReference">Customer reference</label>
-                  <input
-                    id="customerReference"
-                    required
+                  <CustomerCombobox
                     value={form.customerReference}
-                    onChange={(e) => set("customerReference", e.target.value)}
+                    onTextChange={(v) => set("customerReference", v)}
+                    onPick={(c) => {
+                      set("customerReference", c.name);
+                      const t = resolveListedTier(c.tier, tiers);
+                      if (t) set("tier", t);
+                      setPickedTier(t);
+                    }}
                   />
+                  {pickedTier && pickedTier === form.tier && (
+                    <p className="helptext" style={{ margin: "0.35rem 0 0" }}>
+                      Tier {pickedTier} filled in from the customer list.
+                    </p>
+                  )}
                 </div>
 
                 <div className="field-row-2">
@@ -1146,5 +1157,131 @@ export function BriefForm({ amend }: { amend?: AmendMode } = {}) {
         </div>
       )}
     </form>
+  );
+}
+
+interface CustomerMatch {
+  name: string;
+  tier: string | null;
+}
+
+/** Type-ahead over the customer list; free text stays allowed for unlisted customers. */
+function CustomerCombobox({
+  value,
+  onTextChange,
+  onPick,
+}: {
+  value: string;
+  onTextChange: (v: string) => void;
+  onPick: (c: CustomerMatch) => void;
+}) {
+  const [matches, setMatches] = useState<CustomerMatch[]>([]);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const seq = useRef(0);
+
+  function search(text: string) {
+    const mine = ++seq.current;
+    if (text.trim().length === 0) {
+      setMatches([]);
+      return;
+    }
+    fetch(`/api/customers?q=${encodeURIComponent(text)}`)
+      .then((r) => (r.ok ? r.json() : { customers: [] }))
+      .then((d) => {
+        if (mine !== seq.current) return;
+        setMatches(d.customers ?? []);
+        setActive(-1);
+      })
+      .catch(() => {
+        if (mine === seq.current) setMatches([]);
+      });
+  }
+
+  function pick(c: CustomerMatch) {
+    onPick(c);
+    setOpen(false);
+    setMatches([]);
+  }
+
+  return (
+    <div style={{ position: "relative" }}>
+      <input
+        id="customerReference"
+        required
+        autoComplete="off"
+        role="combobox"
+        aria-expanded={open && matches.length > 0}
+        aria-controls="customer-options"
+        aria-autocomplete="list"
+        value={value}
+        onChange={(e) => {
+          onTextChange(e.target.value);
+          setOpen(true);
+          search(e.target.value);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 120)}
+        onKeyDown={(e) => {
+          if (!open || matches.length === 0) return;
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setActive((a) => (a + 1) % matches.length);
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setActive((a) => (a <= 0 ? matches.length - 1 : a - 1));
+          } else if (e.key === "Enter" && active >= 0) {
+            e.preventDefault();
+            pick(matches[active]!);
+          } else if (e.key === "Escape") {
+            setOpen(false);
+          }
+        }}
+      />
+      {open && matches.length > 0 && (
+        <ul
+          id="customer-options"
+          role="listbox"
+          style={{
+            position: "absolute",
+            zIndex: 20,
+            left: 0,
+            right: 0,
+            margin: "2px 0 0",
+            padding: 0,
+            listStyle: "none",
+            background: "var(--surface, #fff)",
+            border: "1px solid var(--border, #ccc)",
+            borderRadius: 6,
+            maxHeight: 280,
+            overflowY: "auto",
+            boxShadow: "0 4px 14px rgba(0,0,0,0.12)",
+          }}
+        >
+          {matches.map((c, i) => (
+            <li
+              key={c.name}
+              role="option"
+              aria-selected={i === active}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pick(c);
+              }}
+              onMouseEnter={() => setActive(i)}
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                padding: "0.45rem 0.7rem",
+                cursor: "pointer",
+                background: i === active ? "var(--hover, #eef2f7)" : "transparent",
+              }}
+            >
+              <span>{c.name}</span>
+              <span style={{ opacity: 0.65 }}>{c.tier ? `Tier ${c.tier}` : "no tier"}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

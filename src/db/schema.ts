@@ -668,3 +668,21 @@ export const notifications = pgTable(
     index("notifications_delivery_status_idx").on(t.deliveryStatus),
   ],
 );
+
+// ---------------------------------------------------------------------------
+// customers — reference list behind the brief form's customer lookup.
+// Loaded from "New Fragrance Development Account Allocation". tier is null
+// where the source sheet gives none; the submitter then picks it manually.
+// ---------------------------------------------------------------------------
+
+export const customers = pgTable(
+  "customers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    tier: text("tier"),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("customers_name_lower_uq").on(sql`lower(${t.name})`)],
+);

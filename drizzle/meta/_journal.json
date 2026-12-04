@@ -50,6 +50,13 @@
       "when": 1796070790241,
       "tag": "0006_amendments",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796400572990,
+      "tag": "0007_customers",
+      "breakpoints": true
     }
   ]
 }
