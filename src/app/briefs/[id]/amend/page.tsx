@@ -5,6 +5,7 @@ import { getDb } from "../../../../lib/db.js";
 import * as schema from "../../../../db/schema.js";
 import { AppShell } from "../../../components/app-shell.js";
 import { BriefForm } from "../../new/brief-form.js";
+import { briefToFormValues } from "../../../../services/brief-form-values.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -47,28 +48,7 @@ export default async function AmendBriefPage({ params }: { params: Promise<{ id:
           amend={{
             briefId: id,
             customerReference: brief.customerReference,
-            initial: {
-              customerReference: brief.customerReference,
-              tier: brief.tier,
-              valuePotentialGbp: String(Number(brief.valuePotentialGbp)),
-              newRework: brief.newRework,
-              briefType: brief.briefType,
-              customerApproval: brief.customerApproval,
-              nicheBrand: !!brief.nicheBrandId,
-              nicheBrandText,
-              nicheRoute: brief.nicheRoute ?? "",
-              nicheRouteRationale: brief.nicheRouteRationale ?? "",
-              fineFragranceManual: brief.fineFragranceManualFlag,
-              nicheFfRationale: brief.nicheFfRationale ?? "",
-              strategicPriority: brief.strategicPriority,
-              strategicPriorityRationale: brief.strategicPriorityRationale ?? "",
-              creativeApproach: brief.creativeApproach,
-              marketingFlag: brief.marketingFlag,
-              ppdFlag: brief.ppdFlag,
-              gcmsFlag: brief.gcmsFlag,
-              deadline: new Date(brief.deadline).toISOString().slice(0, 10),
-              pvReference: brief.pvReference ?? "",
-            },
+            initial: briefToFormValues(brief, nicheBrandText || null, "amend"),
           }}
         />
       </div>

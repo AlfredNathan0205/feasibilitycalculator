@@ -194,7 +194,47 @@ export function BriefForm({ amend }: { amend?: AmendMode } = {}) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const formRef = useRef<HTMLFormElement>(null);
   const [pickedTier, setPickedTier] = useState<string | null>(null);
+  // "Start from a previous brief": earlier briefs for the customer typed above.
+  const [previous, setPrevious] = useState<PreviousBriefOption[]>([]);
+  const [copiedFrom, setCopiedFrom] = useState<string | null>(null);
   const tiers = ruleSet ? Object.keys(ruleSet.tierWeights) : FALLBACK_TIERS;
+
+  // Offer this customer's earlier briefs as templates (new briefs only).
+  useEffect(() => {
+    if (amend) return;
+    const name = form.customerReference.trim();
+    const timer = setTimeout(() => {
+      if (name.length < 2) {
+        setPrevious([]);
+        return;
+      }
+      fetch(`/api/briefs/previous?customer=${encodeURIComponent(name)}`)
+        .then((r) => (r.ok ? r.json() : { briefs: [] }))
+        .then((d) => setPrevious(d.briefs ?? []))
+        .catch(() => setPrevious([]));
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [form.customerReference, amend]);
+
+  function copyFromPrevious(id: string) {
+    const chosen = previous.find((b) => b.id === id);
+    if (!chosen) {
+      setCopiedFrom(null);
+      return;
+    }
+    const v = chosen.values;
+    setForm((f) => ({
+      ...f,
+      ...v,
+      customerReference: f.customerReference,
+      tier: tiers.includes(v.tier) ? v.tier : f.tier,
+      // Each round has its own deadline and PV reference: keep what is typed now.
+      deadline: f.deadline,
+      pvReference: f.pvReference,
+    }));
+    setPickedTier(null);
+    setCopiedFrom(id);
+  }
 
   useEffect(() => {
     fetch("/api/rule-set/current")
@@ -506,6 +546,28 @@ export function BriefForm({ amend }: { amend?: AmendMode } = {}) {
                       setPickedTier(t);
                     }}
                   />
+                  {previous.length > 0 && (
+                    <div style={{ marginTop: "0.75rem" }}>
+                      <label htmlFor="previousBrief">Start from a previous brief</label>
+                      <select
+                        id="previousBrief"
+                        value={copiedFrom ?? ""}
+                        onChange={(e) => copyFromPrevious(e.target.value)}
+                      >
+                        <option value="">Do not copy, start blank</option>
+                        {previous.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {previousBriefLabel(b)}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="helptext" style={{ margin: "0.35rem 0 0" }}>
+                        {copiedFrom
+                          ? "Copied. Check every field, then set the new deadline and PV reference."
+                          : "Fills in the form from an earlier brief for this customer. You can change anything. The deadline and PV reference are never copied."}
+                      </p>
+                    </div>
+                  )}
                   {pickedTier && pickedTier === form.tier && (
                     <p className="helptext" style={{ margin: "0.35rem 0 0" }}>
                       Tier {pickedTier} filled in from the customer list.
@@ -1158,6 +1220,35 @@ export function BriefForm({ amend }: { amend?: AmendMode } = {}) {
       )}
     </form>
   );
+}
+
+export interface PreviousBriefOption {
+  id: string;
+  submittedAt: string;
+  newRework: string;
+  briefType: string;
+  tier: string;
+  finalStatus: string;
+  approvalCode: string | null;
+  values: FormState;
+}
+
+const STATUS_LABEL: Record<string, string> = {
+  approved: "Approved",
+  pending: "Pending",
+  declined: "Declined",
+  amendments_required: "Amendments required",
+};
+
+function previousBriefLabel(b: PreviousBriefOption): string {
+  const date = new Date(b.submittedAt).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  return [date, b.newRework, b.briefType, `Tier ${b.tier}`, STATUS_LABEL[b.finalStatus] ?? b.finalStatus]
+    .filter(Boolean)
+    .join(" | ");
 }
 
 interface CustomerMatch {

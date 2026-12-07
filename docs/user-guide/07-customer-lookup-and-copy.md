@@ -1,0 +1,5 @@
+# What changed: customer lookup and "start from a previous brief" (December 2026)
+
+1. **Customer lookup.** Type the first letters of a customer's name on the New brief form and matching customers appear, with their tier. Picking one fills in the tier. The list is CPL's New Fragrance Development Account Allocation sheet. Customers not on the list can still be typed in.
+2. **Start from a previous brief.** When you raise a new brief for a customer you have raised briefs for before, a drop-down offers those earlier briefs. Choosing one fills in the form, and you edit what is different this round. The deadline and PV reference are not copied. Pre-approvals are not copied. You only see briefs you could already see in the Briefs list.
+3. **What is copied:** customer, tier, value potential, New/Rework, brief type, customer approval, creative approach, niche brand and fine-fragrance answers with their rationales, strategic priority and its rationale, and the Marketing, PPD and GCMS ticks. Each brief is scored again from the form as it stands when you submit.

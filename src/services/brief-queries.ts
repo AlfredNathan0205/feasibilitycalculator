@@ -38,7 +38,7 @@ export function briefScopeFor(session: AuthSession): BriefScope {
   };
 }
 
-function scopeCondition(scope: BriefScope): SQL | undefined {
+export function scopeCondition(scope: BriefScope): SQL | undefined {
   if (scope.kind === "all") return undefined;
   const own = or(
     eq(schema.briefs.submittedBy, scope.userId),

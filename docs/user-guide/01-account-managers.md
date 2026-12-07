@@ -42,6 +42,17 @@ Click **New brief**. The form has three steps.
 | **Strategic priority**                  | Tick if it is a strategic priority. A **rationale is required**. It adds to the score.                      |
 | **Resources**                           | Tick **Marketing**, **PPD** and/or **GCMS** if the project needs them. Each one always needs a sign-off.    |
 
+**Customer lookup.** Start typing the customer's name in **Customer reference**. Customers from the
+account allocation list appear as you type; pick one and its tier is filled in for you (customers with no
+tier on the list leave the tier for you to choose). A customer who is not on the list can still be typed in.
+
+**Starting from a previous brief.** If you have raised briefs for the same customer before, a drop-down
+**Start from a previous brief** appears under the customer name. Each entry shows the date, New/Rework, brief
+type, tier and status. Choose one to fill in the form from it, then change anything that is different this
+time. The **deadline** and **PV reference** are never copied, because each round has its own: set them
+yourself. Pre-approvals are not copied either; declare them again in Step 2 if you still need them. You only
+see earlier briefs you could already see in the Briefs list. Choosing **Do not copy, start blank** afterwards does not clear what is already filled in.
+
 Click **Next: Approvals**.
 
 ### Step 2 — Approvals (the live preview)
