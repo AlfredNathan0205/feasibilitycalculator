@@ -382,9 +382,9 @@ describe("niche assessment permissions (spec §8)", () => {
     expect(canReviewNicheAssessment(s(["approver"], ["ppd_manager"]), a)).toBe(false);
     expect(canReviewNicheAssessment(s([], ["general_manager"]), a)).toBe(false);
     expect(canReviewNicheAssessment(s(["admin"]), a)).toBe(false);
-    expect(
-      canReviewNicheAssessment(s(["approver"], ["general_manager"], "am"), a),
-    ).toBe(false);
+    expect(canReviewNicheAssessment(s(["approver"], ["general_manager"], "am"), a)).toBe(
+      false,
+    );
     expect(canReviewNicheAssessment(s(["auditor"]), a)).toBe(false);
     expect(() => requireCanReviewNicheAssessment(s(["auditor"]), a)).toThrow(
       AuthorizationError,

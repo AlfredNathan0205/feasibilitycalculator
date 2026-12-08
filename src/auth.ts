@@ -33,6 +33,12 @@ import * as schema from "./db/schema.js";
 import { resolveSessionRoles } from "./auth/resolve-session-roles.js";
 import { getDb } from "./lib/db.js";
 import { provisionEntraUser } from "./auth/provision-entra-user.js";
+import { devLoginPasscodeOk } from "./auth/dev-login.js";
+import {
+  refreshSessionRoles,
+  rolesAreStale,
+  SESSION_MAX_AGE_SECONDS,
+} from "./auth/session-refresh.js";
 
 const devLoginEnabled = process.env.ALLOW_DEV_LOGIN === "true";
 
@@ -59,10 +65,16 @@ if (devLoginEnabled) {
       name: "Dev Login (local testing only — never enabled without ALLOW_DEV_LOGIN=true)",
       credentials: {
         upn: { label: "Test user UPN", type: "text" },
+        passcode: { label: "Passcode", type: "password" },
       },
       async authorize(credentials) {
         const upn = credentials?.upn;
         if (typeof upn !== "string" || upn.length === 0) return null;
+        // When DEV_LOGIN_PASSCODE is set, the test login needs it. Set it on
+        // any shared test site so the site is not open to anyone who knows a name.
+        if (!devLoginPasscodeOk(credentials?.passcode, process.env.DEV_LOGIN_PASSCODE)) {
+          return null;
+        }
 
         const db = getDb();
         const [user] = await db
@@ -84,7 +96,8 @@ if (devLoginEnabled) {
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   providers,
-  session: { strategy: "jwt" },
+  // A sign-in lasts at most 12 hours; roles are re-checked every few minutes (see jwt below).
+  session: { strategy: "jwt", maxAge: SESSION_MAX_AGE_SECONDS },
   callbacks: {
     async jwt({ token, user, account, profile }) {
       // Entra sign-in: the provider's user.id is the Entra identity, not our
@@ -120,6 +133,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.userId = user.id;
         token.accessRoles = accessRoles;
         token.approvalAuthorityRoles = approvalAuthorityRoles;
+        token.rolesCheckedAt = Date.now();
+      } else if (typeof token.userId === "string" && rolesAreStale(token.rolesCheckedAt)) {
+        // Existing session: pick up role changes and deactivation without
+        // waiting for the person to sign in again.
+        const fresh = await refreshSessionRoles(getDb(), token.userId);
+        token.accessRoles = fresh.accessRoles;
+        token.approvalAuthorityRoles = fresh.approvalAuthorityRoles;
+        token.rolesCheckedAt = Date.now();
       }
       return token;
     },

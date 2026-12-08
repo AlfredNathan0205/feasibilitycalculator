@@ -4,6 +4,7 @@ import {
   parseAllowedRecipients,
 } from "../../../../services/notifications/dispatch-notifications.js";
 import { getEmailSender } from "../../../../lib/mail.js";
+import { safeEqual } from "../../../../auth/dev-login.js";
 import { getDb } from "../../../../lib/db.js";
 import { enqueueExpiringReminders } from "../../../../services/niche-notifications.js";
 import { enqueueApprovalReminders } from "../../../../services/approval-reminders.js";
@@ -35,7 +36,7 @@ async function handleDispatch(request: Request) {
   }
 
   const authHeader = request.headers.get("authorization");
-  if (authHeader !== `Bearer ${cronSecret}`) {
+  if (!authHeader || !safeEqual(authHeader, `Bearer ${cronSecret}`)) {
     return NextResponse.json({ error: "Not authorized" }, { status: 401 });
   }
 

@@ -7,6 +7,8 @@ import Image from "next/image";
 import { getDb } from "../lib/db.js";
 
 const devLoginEnabled = process.env.ALLOW_DEV_LOGIN === "true";
+// With a passcode set, the test login asks for an email and the passcode and never lists people.
+const devLoginPasscodeRequired = Boolean(process.env.DEV_LOGIN_PASSCODE);
 // Mirrors the condition in auth.ts that registers the Microsoft Entra provider.
 const entraConfigured = Boolean(
   process.env.AUTH_MICROSOFT_ENTRA_ID_ID &&
@@ -78,7 +80,8 @@ export default async function Home() {
 
     // Only read the user list when the test login is actually on; it must never
     // be exposed on a production (Microsoft-only) deployment.
-    const users = devLoginEnabled ? await getTestUsers() : [];
+    const users =
+      devLoginEnabled && !devLoginPasscodeRequired ? await getTestUsers() : [];
 
     return (
       <div className="auth-screen">
@@ -129,27 +132,55 @@ export default async function Home() {
                     marginBottom: "1rem",
                   }}
                 >
-                  Local testing only — no password. This must never be enabled in a
-                  deployed production environment.
+                  {devLoginPasscodeRequired
+                    ? "Test site sign-in. Use your work email and the test passcode you were given."
+                    : "Local testing only — no password. This must never be enabled in a deployed production environment."}
                 </p>
                 <form
                   action={async (formData: FormData) => {
                     "use server";
                     const upn = formData.get("upn");
+                    const passcode = formData.get("passcode");
                     await signIn("dev-login", {
-                      upn: typeof upn === "string" ? upn : "",
+                      upn: typeof upn === "string" ? upn.trim() : "",
+                      passcode: typeof passcode === "string" ? passcode : "",
                       redirectTo: "/",
                     });
                   }}
                 >
-                  <label htmlFor="upn">Test user</label>
-                  <select name="upn" id="upn" style={{ marginBottom: "0.9rem" }}>
-                    {users.map((u) => (
-                      <option key={u.upn} value={u.upn}>
-                        {u.displayName} ({u.upn})
-                      </option>
-                    ))}
-                  </select>
+                  {devLoginPasscodeRequired ? (
+                    <>
+                      <label htmlFor="upn">Work email</label>
+                      <input
+                        name="upn"
+                        id="upn"
+                        type="email"
+                        autoComplete="username"
+                        required
+                        style={{ marginBottom: "0.9rem" }}
+                      />
+                      <label htmlFor="passcode">Test passcode</label>
+                      <input
+                        name="passcode"
+                        id="passcode"
+                        type="password"
+                        autoComplete="current-password"
+                        required
+                        style={{ marginBottom: "0.9rem" }}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <label htmlFor="upn">Test user</label>
+                      <select name="upn" id="upn" style={{ marginBottom: "0.9rem" }}>
+                        {users.map((u) => (
+                          <option key={u.upn} value={u.upn}>
+                            {u.displayName} ({u.upn})
+                          </option>
+                        ))}
+                      </select>
+                    </>
+                  )}
                   <button
                     type="submit"
                     className="btn btn-primary"

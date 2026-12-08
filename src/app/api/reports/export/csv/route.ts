@@ -1,16 +1,8 @@
 import { auth } from "../../../../../auth.js";
 import { hasAccessRole } from "../../../../../auth/authz.js";
 import { getExportableBriefRows } from "../../../../../services/reporting.js";
+import { csvEscape } from "../../../../../lib/csv.js";
 import { getDb } from "../../../../../lib/db.js";
-
-function csvEscape(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  const str = String(value);
-  if (/[",\n]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

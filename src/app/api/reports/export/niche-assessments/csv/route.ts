@@ -1,13 +1,8 @@
 import { auth } from "../../../../../../auth.js";
 import { hasAccessRole } from "../../../../../../auth/authz.js";
 import { getNicheAssessmentExportRows } from "../../../../../../services/reporting.js";
+import { csvEscape } from "../../../../../../lib/csv.js";
 import { getDb } from "../../../../../../lib/db.js";
-
-function csvEscape(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  const str = value instanceof Date ? value.toISOString() : String(value);
-  return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
-}
 
 export async function GET() {
   const session = await auth();
