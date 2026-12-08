@@ -57,6 +57,13 @@
       "when": 1796400572990,
       "tag": "0007_customers",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796757311910,
+      "tag": "0008_function_search_path",
+      "breakpoints": true
     }
   ]
 }
