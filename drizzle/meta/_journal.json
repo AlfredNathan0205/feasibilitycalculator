@@ -64,6 +64,13 @@
       "when": 1796757311910,
       "tag": "0008_function_search_path",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796758717901,
+      "tag": "0009_fk_indexes",
+      "breakpoints": true
     }
   ]
 }

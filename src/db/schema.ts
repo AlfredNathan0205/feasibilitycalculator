@@ -243,7 +243,11 @@ export const ruleSets = pgTable(
     publishedAt: timestamp("published_at", { withTimezone: true }),
     supersededAt: timestamp("superseded_at", { withTimezone: true }),
   },
-  (t) => [uniqueIndex("rule_sets_version_key").on(t.version)],
+  (t) => [
+    index("rule_sets_created_by_idx").on(t.createdBy),
+    index("rule_sets_published_by_idx").on(t.publishedBy),
+    uniqueIndex("rule_sets_version_key").on(t.version),
+  ],
 );
 
 // ---------------------------------------------------------------------------
@@ -272,7 +276,11 @@ export const nicheBrands = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("niche_brands_normalised_name_key").on(t.normalisedName)],
+  (t) => [
+    index("niche_brands_created_by_idx").on(t.createdBy),
+    index("niche_brands_merged_into_idx").on(t.mergedIntoId),
+    uniqueIndex("niche_brands_normalised_name_key").on(t.normalisedName),
+  ],
 );
 
 export const nicheFrameworks = pgTable(
@@ -292,6 +300,9 @@ export const nicheFrameworks = pgTable(
     supersededAt: timestamp("superseded_at", { withTimezone: true }),
   },
   (t) => [
+    index("niche_frameworks_created_by_idx").on(t.createdBy),
+    index("niche_frameworks_published_by_idx").on(t.publishedBy),
+
     uniqueIndex("niche_frameworks_version_key").on(t.version),
     // At most one published framework at a time.
     uniqueIndex("niche_frameworks_one_published_idx")
@@ -337,6 +348,11 @@ export const nicheAssessments = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    index("niche_assessments_assessor_idx").on(t.assessorId),
+    index("niche_assessments_framework_idx").on(t.frameworkId),
+    index("niche_assessments_reviewed_by_idx").on(t.reviewedBy),
+    index("niche_assessments_supersedes_idx").on(t.supersedesId),
+
     uniqueIndex("niche_assessments_reference_key").on(t.reference),
     index("niche_assessments_brand_id_idx").on(t.brandId),
     index("niche_assessments_status_idx").on(t.status),
@@ -430,6 +446,10 @@ export const briefs = pgTable(
     submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    index("briefs_niche_assessment_idx").on(t.nicheAssessmentId),
+    index("briefs_niche_brand_idx").on(t.nicheBrandId),
+    index("briefs_on_behalf_of_idx").on(t.onBehalfOf),
+
     index("briefs_submitted_by_idx").on(t.submittedBy),
     index("briefs_tier_idx").on(t.tier),
     check(
@@ -497,6 +517,8 @@ export const decisions = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    index("decisions_vetoed_by_idx").on(t.vetoedBy),
+
     uniqueIndex("decisions_brief_id_key").on(t.briefId), // one live decision per brief
     uniqueIndex("decisions_approval_code_key").on(t.approvalCode),
     index("decisions_rule_set_id_idx").on(t.ruleSetId),
@@ -533,6 +555,8 @@ export const briefRevisions = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    index("brief_revisions_amended_by_idx").on(t.amendedBy),
+
     uniqueIndex("brief_revisions_brief_revision_key").on(t.briefId, t.revision),
     index("brief_revisions_brief_id_idx").on(t.briefId),
   ],
@@ -597,6 +621,13 @@ export const approvalRequirements = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    index("approval_requirements_assigned_holder_idx").on(t.assignedHolderId),
+    index("approval_requirements_brief_idx").on(t.briefId),
+    index("approval_requirements_decided_by_idx").on(t.decidedBy),
+    index("approval_requirements_pre_approval_manager_idx").on(
+      t.preApprovalNominatedManagerId,
+    ),
+
     index("approval_requirements_decision_id_idx").on(t.decisionId),
     index("approval_requirements_state_idx").on(t.state),
     index("approval_requirements_required_role_key_idx").on(t.requiredRoleKey),

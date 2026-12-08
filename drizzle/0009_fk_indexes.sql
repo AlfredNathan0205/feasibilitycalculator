@@ -1,0 +1,19 @@
+CREATE INDEX "approval_requirements_assigned_holder_idx" ON "approval_requirements" USING btree ("assigned_holder_id");--> statement-breakpoint
+CREATE INDEX "approval_requirements_brief_idx" ON "approval_requirements" USING btree ("brief_id");--> statement-breakpoint
+CREATE INDEX "approval_requirements_decided_by_idx" ON "approval_requirements" USING btree ("decided_by");--> statement-breakpoint
+CREATE INDEX "approval_requirements_pre_approval_manager_idx" ON "approval_requirements" USING btree ("pre_approval_nominated_manager_id");--> statement-breakpoint
+CREATE INDEX "brief_revisions_amended_by_idx" ON "brief_revisions" USING btree ("amended_by");--> statement-breakpoint
+CREATE INDEX "briefs_niche_assessment_idx" ON "briefs" USING btree ("niche_assessment_id");--> statement-breakpoint
+CREATE INDEX "briefs_niche_brand_idx" ON "briefs" USING btree ("niche_brand_id");--> statement-breakpoint
+CREATE INDEX "briefs_on_behalf_of_idx" ON "briefs" USING btree ("on_behalf_of");--> statement-breakpoint
+CREATE INDEX "decisions_vetoed_by_idx" ON "decisions" USING btree ("vetoed_by");--> statement-breakpoint
+CREATE INDEX "niche_assessments_assessor_idx" ON "niche_assessments" USING btree ("assessor_id");--> statement-breakpoint
+CREATE INDEX "niche_assessments_framework_idx" ON "niche_assessments" USING btree ("framework_id");--> statement-breakpoint
+CREATE INDEX "niche_assessments_reviewed_by_idx" ON "niche_assessments" USING btree ("reviewed_by");--> statement-breakpoint
+CREATE INDEX "niche_assessments_supersedes_idx" ON "niche_assessments" USING btree ("supersedes_id");--> statement-breakpoint
+CREATE INDEX "niche_brands_created_by_idx" ON "niche_brands" USING btree ("created_by");--> statement-breakpoint
+CREATE INDEX "niche_brands_merged_into_idx" ON "niche_brands" USING btree ("merged_into_id");--> statement-breakpoint
+CREATE INDEX "niche_frameworks_created_by_idx" ON "niche_frameworks" USING btree ("created_by");--> statement-breakpoint
+CREATE INDEX "niche_frameworks_published_by_idx" ON "niche_frameworks" USING btree ("published_by");--> statement-breakpoint
+CREATE INDEX "rule_sets_created_by_idx" ON "rule_sets" USING btree ("created_by");--> statement-breakpoint
+CREATE INDEX "rule_sets_published_by_idx" ON "rule_sets" USING btree ("published_by");
